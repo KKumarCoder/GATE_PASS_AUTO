@@ -12,6 +12,7 @@ function StudentPhoto({photo,name}) {
     let alive=true,objectUrl;
     setSrc('');
     if(photo?.startsWith('data:image/'))setSrc(photo);
+    else if(/^https?:\/\//i.test(photo))setSrc(photo);
     else if(/^\/api\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/.test(photo||'')){
       api.get(photo.slice(4),{responseType:'blob'}).then(({data})=>{
         if(!alive)return;

@@ -16,7 +16,6 @@ import { Loading } from "./components/UI";
 import AppLayout from "./layouts/AppLayout";
 import { Login, ResetPassword, ParentApproval, ParentPass } from "./pages/Auth";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
-import BusSwaps from './pages/BusSwaps';
 import Students from "./pages/Students";
 import { Passes, NewPass, PassDetail } from "./pages/Passes";
 const Guard = lazy(() => import("./pages/Guard"));
@@ -87,7 +86,6 @@ function App() {
                 }
               />
               <Route path="birthdays" element={<Protected roles={['ADMIN','SUPER_ADMIN']}><Birthdays /></Protected>} />
-              <Route path="bus-swaps" element={<Protected permission="bus-swaps.view"><BusSwaps /></Protected>} />
               <Route
                 path="students"
                 element={

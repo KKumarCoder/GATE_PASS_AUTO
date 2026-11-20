@@ -16,7 +16,7 @@ const date = z.string().datetime({ offset: true });
 const image = z
   .union([
     z.literal(""),
-    z.string().regex(/^\/api\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/),
+    z.string().regex(/^(\/api\/uploads\/[a-f0-9-]+\.(jpg|png|webp)|https:\/\/res\.cloudinary\.com\/[^\s]+)$/),
   ])
   .optional()
   .default("");

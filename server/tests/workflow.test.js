@@ -420,9 +420,9 @@ test('Principal creates and approves passes without user, settings or gate acces
  assert.equal((await api('put','/settings',principal).send({})).status,403);
  assert.equal((await api('post','/students',principal).send({})).status,403);
 });
-test('default guard has verification, movement and bus swap viewing, restricted to assigned gate',async()=>{
+test('default guard has verification and movement permissions, restricted to assigned gate',async()=>{
  const gateUser=await accessUser('SECURITY_GUARD');const p=await approved();
- const me=await api('get','/auth/me',gateUser);assert.deepEqual(me.body.data.permissions,['bus-swaps.view','gate.verify','gate.move']);assert.equal(me.body.data.assignedGate,'Main Gate');
+ const me=await api('get','/auth/me',gateUser);assert.deepEqual(me.body.data.permissions,['gate.verify','gate.move']);assert.equal(me.body.data.assignedGate,'Main Gate');
  assert.equal((await api('get',`/gatepasses/verify/${qrToken(p)}`,gateUser)).status,200);
  for(const path of ['/students','/users','/reports','/gatepasses','/staff-passes','/visitors'])assert.equal((await api('get',path,gateUser)).status,403,path);
  for(const path of ['/gatepasses',`/gatepasses/${p._id}/approve`])assert.equal((await api('post',path,gateUser).send({})).status,403);
@@ -454,7 +454,7 @@ test('Admin assigns role and granular permissions, revokes sessions and cannot e
  assert.equal((await api('patch',`/users/${target._id}`,approver).send({role:'ADMIN'})).status,403);
  const scanner=await accessUser('SECURITY_GUARD',{permissions:['gate.verify']}),scanPass=await approved();
  const scannerMe=await api('get','/auth/me',scanner);
- assert.deepEqual(scannerMe.body.data.permissions,['bus-swaps.view','gate.verify','gate.move']);
+ assert.deepEqual(scannerMe.body.data.permissions,['gate.verify','gate.move']);
  assert.equal((await api('post',`/gatepasses/${scanPass._id}/exit`,scanner).send({gate:'Main Gate'})).status,200);
 });
 test('admins directly set staff passwords, revoke sessions and invalidate recovery tokens',async()=>{
@@ -726,208 +726,6 @@ test('monthly passes validate calendar and period limits, and cancellation revok
  assert.equal((await api('post',`/gatepasses/${id}/cancel`).send({reason:'Recurring arrangement ended'})).status,200);
  const scan=await api('post','/gatepasses/scan',guard).send({token:qrToken(p),gate:'Main Gate'});
  assert.equal(scan.status,409);assert.equal(scan.body.reason,'EXIT_DENIED_CANCELLED');
-});
-
-test('one-day bus swaps work without a manual confirmation record and require OTP approval',async t=>{
- const delivery=await mockBusSwapDelivery(t);
- const {BusSwap,BusDriver}=models;
- const {schoolDate}=await import('../../shared/recurring.mjs');
- const today=schoolDate();
- const s=await Student.create({name:'Bus Swap Student',admissionNumber:'SWAP-001',className:'VIII',section:'A',primaryMobile:'+919876540055',busRoute:'Regular route 14',email:'swap-parent@school.test'});
- const drivers=await BusDriver.create([{busNumber:'SWAP-14',driverName:'Original Driver',email:'driver14@school.test'},{busNumber:'SWAP-9',driverName:'Replacement Driver',email:'driver9@school.test'}]);
- const body={student:String(s._id),date:today,fromBus:'SWAP-14',toBus:'SWAP-9',reason:'Parent requests different drop-off today',parentName:'Parent Kumar'};
- assert.equal((await api('post','/bus-swaps',guard).send(body)).status,403);
- for(const override of [{reason:''},{toBus:'SWAP-14'},{toBus:'MISSING'},{date:'2026-02-30'},{date:'2020-01-01'},{date:schoolDate(new Date(Date.now()+31*86400000))}]){
-  assert.equal((await api('post','/bus-swaps',teacher).send({...body,...override})).status,400);
- }
- const created=await api('post','/bus-swaps',teacher).send(body);assert.equal(created.status,201,JSON.stringify(created.body));
- const id=created.body.data._id;assert.equal(created.body.data.status,'PENDING');assert.equal(created.body.data.activeToday,false);
- assert.equal((await api('post','/bus-swaps',teacher).send(body)).status,409);
- assert.equal((await api('post',`/bus-swaps/${id}/approve`,teacher).send({})).status,403);
- assert.equal((await api('post',`/bus-swaps/${id}/cancel`,other).send({reason:'Not my request'})).status,404);
- assert.equal((await api('get',`/bus-swaps?date=${today}`,other)).body.data.items.some(i=>i._id===id),false);
- await verifyBusSwapParent(`/bus-swaps/${id}`,delivery);
- assert.equal((await api('post',`/bus-swaps/${id}/send-principal-otp`).send({principalId:String(delivery.principal._id)})).status,200);
- const approved=await api('post',`/bus-swaps/${id}/approve`).send({otp:delivery.codes.at(-1)});assert.equal(approved.status,200,JSON.stringify(approved.body));assert.equal(approved.body.data.activeToday,true);
- assert.equal((await api('post',`/bus-swaps/${id}/approve`).send({otp:delivery.codes.at(-1)})).status,409);
- const list=await api('get',`/bus-swaps?date=${today}&bus=SWAP-9`,guard);assert.equal(list.status,200);assert.equal(list.body.data.items.find(i=>i._id===id).fromBus,'SWAP-14');
- assert.equal((await Student.findById(s._id)).busRoute,'Regular route 14');
- assert.equal(await GatePass.countDocuments({student:s._id}),0);
- assert.equal((await api('delete',`/bus-staff/${drivers[0]._id}`)).status,409);
- assert.equal((await api('delete',`/students/${s._id}`)).status,409);
- const nextDay=schoolDate(new Date(Date.now()+86400000));
- assert.equal((await api('get',`/bus-swaps?date=${nextDay}&bus=SWAP-9`,guard)).body.data.items.some(i=>i._id===id),false);
- assert.equal((await api('post',`/bus-swaps/${id}/cancel`,teacher).send({reason:'Parent reverted the request'})).status,200);
- const replacement=await api('post','/bus-swaps',teacher).send(body);assert.equal(replacement.status,201);
- assert.equal((await api('post',`/bus-swaps/${replacement.body.data._id}/reject`).send({reason:'Destination bus is full'})).status,200);
- assert.equal((await api('post',`/bus-swaps/${replacement.body.data._id}/approve`).send({otp:'123456'})).status,409);
- assert.ok(await AuditLog.exists({entityId:id,action:'BUS_SWAP_APPROVED'}));
- // Past approved records remain in history, but cannot be applied or changed.
- const past=await BusSwap.create({...body,student:s._id,swapNumber:'TEST-PAST-SWAP',date:'2020-01-01',status:'APPROVED',requestedBy:teacher._id});
- const history=await api('get','/bus-swaps?date=2020-01-01',guard);const row=history.body.data.items.find(i=>i._id===String(past._id));assert.equal(row.effectiveStatus,'EXPIRED');assert.equal(row.activeToday,false);
- assert.equal((await api('post',`/bus-swaps/${past._id}/cancel`).send({reason:'Too late'})).status,409);
- assert.equal((await api('get','/bus-swaps?date=invalid')).status,400);
-});
-
-test('concurrent bus swap requests allow only one pending request per student and date',async()=>{
- const {schoolDate}=await import('../../shared/recurring.mjs');
- const s=await Student.create({name:'Concurrent Swap Student',admissionNumber:'SWAP-RACE',className:'VIII',section:'A',primaryMobile:'+919876540044'});
- const body={student:String(s._id),date:schoolDate(),fromBus:'SWAP-14',toBus:'SWAP-9',reason:'One day only',parentName:'Parent',parentRequest:'Confirmed in person'};
- const results=await Promise.all([api('post','/bus-swaps',teacher).send(body),api('post','/bus-swaps',teacher).send(body)]);
- assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
-});
-
-async function mockBusSwapDelivery(t){
- const {default:nodemailer}=await import('nodemailer');const {default:axios}=await import('axios');const {env}=await import('../config/env.js');
- const keys=['smtpHost','smtpPort','smtpUser','smtpPass','smtpFrom'],saved=Object.fromEntries(keys.map(k=>[k,env[k]])),savedSMS=process.env.APITXT_AUTH_KEY;
- t.after(()=>{Object.assign(env,saved);if(savedSMS===undefined)delete process.env.APITXT_AUTH_KEY;else process.env.APITXT_AUTH_KEY=savedSMS;});
- Object.assign(env,{smtpHost:'smtp.test',smtpPort:587,smtpUser:'user',smtpPass:'test-secret',smtpFrom:'SRPS <office@school.test>'});process.env.APITXT_AUTH_KEY='test-sms-secret';
- const state={codes:[],sms:[],emails:[],failSMS:false,failEmail:''};
- t.mock.method(axios,'post',async(url,body)=>{if(state.failSMS)throw new Error('sms-provider-secret');const values=new URLSearchParams(body);state.sms.push(values.get('mobile'));state.codes.push(values.get('otp'));return {data:{status:'success'}};});
- t.mock.method(nodemailer,'createTransport',()=>({sendMail:async msg=>{if(msg.to===state.failEmail)throw new Error('smtp-provider-secret');state.emails.push(msg);return {accepted:[msg.to],rejected:[]};}}));
- state.principal=await accessUser('PRINCIPAL',{mobile:`+919${crypto.randomInt(100000000,999999999)}`});
- return state;
-}
-async function pendingSwapFixture(){
- const key=crypto.randomBytes(4).toString('hex'),{schoolDate}=await import('../../shared/recurring.mjs');
- const student=await Student.create({name:'Student <Test>',admissionNumber:`SWAP-${key}`,className:'VIII',section:'A',primaryMobile:`+919${crypto.randomInt(100000000,999999999)}`,email:`parent-${key}@school.test`});
- const drivers=await models.BusDriver.create([{busNumber:`F-${key}`,driverName:'Original Driver',email:`from-${key}@school.test`},{busNumber:`T-${key}`,driverName:'Replacement Driver',email:`to-${key}@school.test`}]);
- const swap=await models.BusSwap.create({swapNumber:`SWAP-${key}`,student:student._id,studentName:student.name,admissionNumber:student.admissionNumber,className:'VIII-A',date:schoolDate(),fromBus:drivers[0].busNumber,toBus:drivers[1].busNumber,fromDriver:drivers[0].driverName,toDriver:drivers[1].driverName,reason:'Private family arrangement',parentName:'Parent',parentRequest:'Confirmed by phone',requestedBy:teacher._id,status:'PENDING'});
- return {swap,student,drivers};
-}
-test('Principal SMS OTP gates approval and sends four separate professional confirmation emails',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap,student,drivers}=await pendingSwapFixture();
- const root=`/bus-swaps/${swap._id}`;
- assert.equal((await api('post',`${root}/approve`).send({})).status,400);
- assert.equal((await api('post',`${root}/approve`).send({otp:'123456'})).status,400);
- assert.equal((await api('post',`${root}/send-principal-otp`,teacher).send({principalId:String(delivery.principal._id)})).status,403);
- assert.equal((await api('post',`${root}/send-principal-otp`).send({principalId:String(admin._id)})).status,409);
- assert.equal((await api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)})).status,409);
- await verifyBusSwapParent(root,delivery);
- const sent=await api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)});assert.equal(sent.status,200,JSON.stringify(sent.body));
- const code=delivery.codes.at(-1);assert.equal(delivery.sms.at(-1),delivery.principal.mobile.slice(1));assert.equal(JSON.stringify(sent.body).includes(code),false);
- const stored=await models.BusSwapOTP.findOne({busSwap:swap._id}).select('+hashedOTP');assert.ok(await bcrypt.compare(code,stored.hashedOTP));assert.equal((await models.BusSwap.findById(swap._id)).status,'PENDING');
- assert.equal((await api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)})).status,429);
- assert.equal((await api('post',`${root}/approve`).send({otp:'000000'})).status,400);
- assert.equal((await models.BusSwapOTP.findOne({busSwap:swap._id})).attempts,1);
- const results=await Promise.all([api('post',`${root}/approve`).send({otp:code}),api('post',`${root}/approve`).send({otp:code})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
- assert.equal(delivery.emails.length,4);assert.deepEqual(delivery.emails.map(e=>e.to).sort(),[delivery.principal.email,student.email,...drivers.map(d=>d.email)].sort());
- assert.ok(delivery.emails.every(e=>e.html.includes('&lt;Test&gt;')&&!e.html.includes('Student <Test>')&&!e.cc&&!e.bcc));
- assert.match(delivery.emails.find(e=>e.to===drivers[0].email).text,/do not board/);
- assert.match(delivery.emails.find(e=>e.to===drivers[1].email).text,/please receive/);
- assert.ok(!delivery.emails.find(e=>e.to===drivers[0].email).text.includes('Private family arrangement'));
- const approved=await models.BusSwap.findById(swap._id);assert.equal(String(approved.principalApproval.principal),String(delivery.principal._id));assert.ok(approved.principalApproval.verifiedAt);
- const status=await api('get',`${root}/emails`);assert.equal(status.body.data.items.filter(i=>i.status==='SENT').length,4);
- assert.equal((await api('post',`${root}/retry-emails`).send({})).status,200);assert.equal(delivery.emails.length,4);
- const logs=JSON.stringify(await Notification.find({busSwap:swap._id}));for(const secret of [code,'sms-provider-secret','smtp-provider-secret','test-sms-secret'])assert.ok(!logs.includes(secret));
- assert.equal((await api('post',`${root}/cancel`,teacher).send({reason:'Parent cancelled'})).status,200);assert.equal(delivery.emails.length,8);assert.ok(delivery.emails.slice(4).every(e=>e.subject.includes('cancellation')));
-});
-test('Principal OTP expires, locks out incorrect attempts, and is invalid after contact changes or failed SMS',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap}=await pendingSwapFixture(),root=`/bus-swaps/${swap._id}`;
- const send=()=>api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)});
- await verifyBusSwapParent(root,delivery);
- assert.equal((await send()).status,200);const first=delivery.codes.at(-1);
- await models.BusSwapOTP.updateOne({busSwap:swap._id},{expiresAt:new Date(Date.now()-1000)});
- assert.equal((await api('post',`${root}/approve`).send({otp:first})).status,400);
- await models.BusSwapOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});
- assert.equal((await send()).status,200);
- for(let i=0;i<5;i++)assert.equal((await api('post',`${root}/approve`).send({otp:'000000'})).status,i===4?429:400);
- assert.equal((await api('post',`${root}/approve`).send({otp:delivery.codes.at(-1)})).status,429);
- await models.BusSwapOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});assert.equal((await send()).status,200);
- const current=delivery.codes.at(-1);await User.updateOne({_id:delivery.principal._id},{mobile:'+919123450001'});
- assert.equal((await api('post',`${root}/approve`).send({otp:current})).status,409);
- await User.updateOne({_id:delivery.principal._id},{mobile:delivery.principal.mobile});
- await models.BusSwapOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});delivery.failSMS=true;
- assert.equal((await send()).status,502);
- assert.equal((await api('post',`${root}/approve`).send({otp:current})).status,400);
- assert.equal((await models.BusSwap.findById(swap._id)).status,'PENDING');assert.equal(delivery.emails.length,0);
-});
-test('bus swap email failures stay visible and retries do not resend successful recipients',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap,student,drivers}=await pendingSwapFixture(),root=`/bus-swaps/${swap._id}`;
- await verifyBusSwapParent(root,delivery);
- await Student.updateOne({_id:student._id},{$unset:{email:1}});
- assert.equal((await api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)})).status,409);
- await Student.updateOne({_id:student._id},{email:student.email});
- assert.equal((await api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)})).status,200);
- const code=delivery.codes.at(-1);
- await models.BusDriver.updateOne({_id:drivers[0]._id},{email:'changed@school.test'});
- assert.equal((await api('post',`${root}/approve`).send({otp:code})).status,409);
- await models.BusDriver.updateOne({_id:drivers[0]._id},{email:drivers[0].email});delivery.failEmail=drivers[1].email;
- assert.equal((await api('post',`${root}/approve`).send({otp:code})).status,200);assert.equal(delivery.emails.length,3);
- assert.equal(await models.BusSwapEmail.countDocuments({busSwap:swap._id,status:'FAILED'}),1);
- assert.equal((await api('post',`${root}/retry-emails`,teacher).send({})).status,403);
- delivery.failEmail='';assert.equal((await api('post',`${root}/retry-emails`).send({})).status,200);assert.equal(delivery.emails.length,4);
- assert.equal(await models.BusSwapEmail.countDocuments({busSwap:swap._id,status:'SENT'}),4);
-});
-
-async function verifyBusSwapParent(root,delivery){
- const sent=await api('post',`${root}/send-parent-otp`,teacher).send({});assert.equal(sent.status,200,JSON.stringify(sent.body));
- const verified=await api('post',`${root}/verify-parent-otp`,teacher).send({otp:delivery.codes.at(-1)});assert.equal(verified.status,200,JSON.stringify(verified.body));
- assert.equal(verified.body.data.status,'PENDING');assert.ok(verified.body.data.parentApproval.verifiedAt);
- return delivery.codes.at(-1);
-}
-test('parent bus swap OTP uses registered mobile, restricts ownership and cannot alone approve a swap',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap,student}=await pendingSwapFixture(),root=`/bus-swaps/${swap._id}`;
- assert.equal((await api('post',`${root}/send-parent-otp`,guard).send({})).status,403);
- assert.equal((await api('post',`${root}/send-parent-otp`,other).send({})).status,404);
- assert.equal((await api('post',`${root}/send-parent-otp`,teacher).send({mobile:'+919999999999'})).status,400);
- const sent=await api('post',`${root}/send-parent-otp`,teacher).send({});assert.equal(sent.status,200);
- const code=delivery.codes.at(-1);assert.equal(delivery.sms.at(-1),student.primaryMobile.slice(1));assert.ok(!JSON.stringify(sent.body).includes(code));
- const stored=await models.BusSwapParentOTP.findOne({busSwap:swap._id}).select('+hashedOTP');assert.ok(await bcrypt.compare(code,stored.hashedOTP));
- assert.equal((await api('post',`${root}/send-parent-otp`,teacher).send({})).status,429);
- assert.equal((await api('post',`${root}/verify-parent-otp`,other).send({otp:code})).status,404);
- assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:'000000'})).status,400);
- assert.equal((await models.BusSwapParentOTP.findOne({busSwap:swap._id})).attempts,1);
- const results=await Promise.all([api('post',`${root}/verify-parent-otp`,teacher).send({otp:code}),api('post',`${root}/verify-parent-otp`,teacher).send({otp:code})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
- const record=await models.BusSwap.findById(swap._id);assert.equal(record.status,'PENDING');assert.ok(record.parentApproval.verifiedAt);assert.equal(delivery.emails.length,0);
- assert.equal((await api('post',`${root}/approve`).send({otp:code})).status,400);
- const output=JSON.stringify(results.find(r=>r.status===200).body);assert.ok(!output.includes(code)&&!output.includes(student.primaryMobile)&&!output.includes('contextHash'));
- assert.ok(await AuditLog.exists({entityId:swap._id,action:'BUS_SWAP_PARENT_VERIFIED'}));
- const logs=JSON.stringify(await Notification.find({busSwap:swap._id}));assert.ok(!logs.includes(code));
-});
-test('parent OTP expiry and five incorrect attempts block verification; failed SMS cannot be used',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap}=await pendingSwapFixture(),root=`/bus-swaps/${swap._id}`;
- const send=()=>api('post',`${root}/send-parent-otp`,teacher).send({});
- assert.equal((await send()).status,200);const expiredCode=delivery.codes.at(-1);
- await models.BusSwapParentOTP.updateOne({busSwap:swap._id},{expiresAt:new Date(0)});
- assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:expiredCode})).status,400);
- await models.BusSwapParentOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});assert.equal((await send()).status,200);
- for(let i=0;i<5;i++)assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:'000000'})).status,i===4?429:400);
- assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:delivery.codes.at(-1)})).status,429);
- await models.BusSwapParentOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});delivery.failSMS=true;
- assert.equal((await send()).status,502);
- assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:delivery.codes.at(-1)})).status,400);
- assert.equal((await models.BusSwap.findById(swap._id)).parentApproval?.verifiedAt,undefined);
- assert.equal(delivery.emails.length,0);
-});
-test('parent contact changes and renewed verification invalidate Principal approval codes',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap,student}=await pendingSwapFixture(),root=`/bus-swaps/${swap._id}`;
- await verifyBusSwapParent(root,delivery);
- const sendPrincipal=()=>api('post',`${root}/send-principal-otp`).send({principalId:String(delivery.principal._id)});
- assert.equal((await sendPrincipal()).status,200);const oldPrincipal=delivery.codes.at(-1);
- await Student.updateOne({_id:student._id},{primaryMobile:'+919123450008'});
- assert.equal((await api('post',`${root}/approve`).send({otp:oldPrincipal})).status,409);
- await Student.updateOne({_id:student._id},{primaryMobile:student.primaryMobile});
- await models.BusSwapParentOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});
- assert.equal((await api('post',`${root}/send-parent-otp`,teacher).send({})).status,200);
- const newParent=delivery.codes.at(-1);
- assert.equal((await api('post',`${root}/approve`).send({otp:oldPrincipal})).status,400);
- assert.equal((await sendPrincipal()).status,409);
- assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:newParent})).status,200);
- await models.BusSwapOTP.updateOne({busSwap:swap._id},{sentAt:new Date(Date.now()-61000)});
- assert.equal((await sendPrincipal()).status,200);
- assert.equal((await api('post',`${root}/approve`).send({otp:delivery.codes.at(-1)})).status,200);
- assert.equal(delivery.emails.length,4);assert.ok(delivery.emails[0].text.includes('Parent SMS OTP verified'));
-});
-test('cancellation invalidates pending parent verification and parent SMS rate limit spans swaps',async t=>{
- const delivery=await mockBusSwapDelivery(t),{swap}=await pendingSwapFixture(),root=`/bus-swaps/${swap._id}`;
- assert.equal((await api('post',`${root}/send-parent-otp`,teacher).send({})).status,200);const code=delivery.codes.at(-1);
- assert.equal((await api('post',`${root}/cancel`,teacher).send({reason:'Parent cancelled request'})).status,200);
- assert.equal((await api('post',`${root}/verify-parent-otp`,teacher).send({otp:code})).status,409);
- assert.ok((await models.BusSwapParentOTP.findOne({busSwap:swap._id})).consumedAt);
- const fixture=await pendingSwapFixture();const window=Math.floor(Date.now()/900000);
- await models.RateBucket.create({key:`bus-swap-parent-otp:${hash(fixture.student.primaryMobile)}:${window}`,count:5,expiresAt:new Date(Date.now()+1800000)});
- assert.equal((await api('post',`/bus-swaps/${fixture.swap._id}/send-parent-otp`,teacher).send({})).status,429);
 });
 
 test('staff directory members support movement without login accounts',async()=>{

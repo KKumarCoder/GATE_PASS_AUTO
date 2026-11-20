@@ -48,15 +48,20 @@ export function Avatar({ name = "", photo, large = false }) {
     let active = true,
       url;
     setSrc("");
-    if (photo)
-      api
-        .get(photo.replace("/api", ""), { responseType: "blob" })
-        .then((r) => {
-          if (!active) return;
-          url = URL.createObjectURL(r.data);
-          setSrc(url);
-        })
-        .catch(() => {});
+    if (photo) {
+      if (/^https?:\/\//i.test(photo)) {
+        setSrc(photo);
+      } else {
+        api
+          .get(photo.replace("/api", ""), { responseType: "blob" })
+          .then((r) => {
+            if (!active) return;
+            url = URL.createObjectURL(r.data);
+            setSrc(url);
+          })
+          .catch(() => {});
+      }
+    }
     return () => {
       active = false;
       if (url) URL.revokeObjectURL(url);

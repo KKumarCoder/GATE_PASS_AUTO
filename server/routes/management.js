@@ -7,6 +7,7 @@ import { env, isEmailOTPConfigured, isSmsOTPConfigured } from '../config/env.js'
 import bcrypt from 'bcrypt';
 import multer from 'multer';
 import sharp from 'sharp';
+import { isCloudinaryReady, uploadToCloudinary } from '../services/cloudinary.js';
 import yauzl from 'yauzl';
 import { parse } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
@@ -15,7 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Student, BusDriver, BusSwap, GatePass, User, Session, SystemSetting, GateEvent, AuditLog, Notification, VisitorPass, StaffPass, StaffMember, StaffOTP } from '../models/index.js';
+import { Student, BusDriver, GatePass, User, Session, SystemSetting, GateEvent, AuditLog, Notification, VisitorPass, StaffPass, StaffMember, StaffOTP } from '../models/index.js';
 import { authenticate, permit, admins, requirePermission, enforceGate, can } from '../middleware/auth.js';
 import { validate, studentSchema, visitorSchema, staffSchema, busStaffSchema, userSchema, accessSchema, settingsSchema, objectId, text, pageNumber } from '../validators/index.js';
 import { wrap, ok, assert, audit, transaction, escapeRegex, number, event } from '../utils/core.js';
@@ -30,7 +31,22 @@ router.post('/uploads',requirePermission('students.manage','visitors.create','se
   if(b[0]===0xff&&b[1]===0xd8&&b[2]===0xff)ext='jpg';
   else if(b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))ext='png';
   else if(b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP')ext='webp';
-  assert(ext,400,'Only JPEG, PNG and WebP images are allowed.');await fs.mkdir(uploadDir,{recursive:true});const filename=`${crypto.randomUUID()}.jpg`;let cleaned;try{cleaned=await sharp(b,{limitInputPixels:16000000}).rotate().resize(1000,1000,{fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer();}catch{assert(false,400,'Image cannot be decoded or exceeds the pixel limit.');}await fs.writeFile(path.join(uploadDir,filename),cleaned,{flag:'wx'});await audit(req,'PHOTO_UPLOADED');ok(res,{url:`/api/uploads/${filename}`},'Image uploaded.',201);
+  assert(ext,400,'Only JPEG, PNG and WebP images are allowed.');
+  let cleaned;
+  try{cleaned=await sharp(b,{limitInputPixels:16000000}).rotate().resize(1000,1000,{fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer();}
+  catch{assert(false,400,'Image cannot be decoded or exceeds the pixel limit.');}
+  if(isCloudinaryReady()){
+    try {
+      const cRes=await uploadToCloudinary(cleaned,{folder:'srps-gatepass/photos'});
+      await audit(req,'PHOTO_UPLOADED');
+      return ok(res,{url:cRes.secure_url},'Image uploaded.',201);
+    }catch(err){
+      console.warn('Cloudinary upload stream failed, using local storage fallback:', err?.message||err);
+    }
+  }
+  await fs.mkdir(uploadDir,{recursive:true});const filename=`${crypto.randomUUID()}.jpg`;
+  await fs.writeFile(path.join(uploadDir,filename),cleaned,{flag:'wx'});await audit(req,'PHOTO_UPLOADED');
+  ok(res,{url:`/api/uploads/${filename}`},'Image uploaded.',201);
 }));
 router.get('/uploads/:file',wrap(async(req,res)=>{assert(/^[a-f0-9-]+\.(jpg|png|webp)$/.test(req.params.file),400,'Invalid file.');res.set('Cache-Control','private, max-age=300');res.sendFile(path.join(uploadDir,req.params.file));}));
 router.get('/students',requirePermission('students.view'),wrap(async(req,res)=>{
@@ -39,7 +55,7 @@ router.get('/students',requirePermission('students.view'),wrap(async(req,res)=>{
   const page=pageNumber.parse(req.query.page);const [items,total]=await Promise.all([Student.find(query).sort({name:1}).skip((page-1)*30).limit(30),Student.countDocuments(query)]);ok(res,{items,total,page});
 }));
 router.get('/students/:id',requirePermission('students.view'),wrap(async(req,res)=>{objectId.parse(req.params.id);const record=await Student.findById(req.params.id);assert(record,404,'Student not found.');ok(res,record);}));
-router.get('/bus-drivers',requirePermission('passes.create','bus-swaps.create'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().select('busNumber driverName email').sort({busNumber:1}).lean().then(items=>items.map(({busNumber,driverName,email})=>({busNumber,driverName,emailConfigured:Boolean(email)})))})));
+router.get('/bus-drivers',requirePermission('passes.create'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().select('busNumber driverName email').sort({busNumber:1}).lean().then(items=>items.map(({busNumber,driverName,email})=>({busNumber,driverName,emailConfigured:Boolean(email)})))})));
 router.get('/bus-staff',requirePermission('settings.manage','bus-staff.view'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().sort({busNumber:1}).lean().then(items=>items.map(({_id,staffId,busNumber,driverName,mobile,phone,email,photo})=>({_id,staffId:staffId||'',busNumber,driverName,mobile:mobile||phone||'',email,photo:photo||''})))})));
 router.post('/bus-staff',requirePermission('settings.manage','bus-staff.view'),validate(busStaffSchema),wrap(async(req,res)=>{
   const {staffId,busNumber}=req.body;
@@ -66,7 +82,6 @@ router.put('/bus-staff/:id',requirePermission('settings.manage','bus-staff.view'
     const record=await BusDriver.findById(req.params.id).session(session);assert(record,404,'Bus staff not found.');
     const prevStaffId=record.staffId;
     assert(!await BusDriver.exists({_id:{$ne:record._id},$or:[{staffId:req.body.staffId},{busNumber:req.body.busNumber}]}).session(session),409,'A staff ID or bus number is already registered.');
-    if(record.busNumber!==req.body.busNumber)assert(!await BusSwap.exists({date:{$gte:schoolDate()},status:{$in:['PENDING','APPROVED']},$or:[{fromBus:record.busNumber},{toBus:record.busNumber}]}).session(session),409,'This bus has active bus swaps. Cancel them before changing its number.');
     if(record.busNumber!==req.body.busNumber)assert(!await GatePass.exists({busNumber:record.busNumber,status:{$in:['PARENT_VERIFICATION_PENDING','PARENT_VERIFIED','ADMIN_APPROVAL_PENDING','APPROVED','READY_FOR_EXIT','EXITED']}}).session(session),409,'This bus has active gate passes. Complete them before changing its bus number.');
     record.set({...req.body,phone:req.body.mobile});await record.save({session});await audit(req,'BUS_STAFF_UPDATED',record._id,{staffId:record.staffId,busNumber:record.busNumber},session);
     const rawMobile=record.mobile||record.phone||'';
@@ -90,7 +105,6 @@ router.delete('/bus-staff/:id',requirePermission('settings.manage','bus-staff.vi
   await transaction(async session=>{
     const record=await BusDriver.findById(req.params.id).session(session);assert(record,404,'Bus staff not found.');
     assert(!await GatePass.exists({busNumber:record.busNumber,status:{$in:['PARENT_VERIFICATION_PENDING','PARENT_VERIFIED','ADMIN_APPROVAL_PENDING','APPROVED','READY_FOR_EXIT','EXITED']}}).session(session),409,'This bus has active gate passes. Complete them before removing its bus staff.');
-    assert(!await BusSwap.exists({date:{$gte:schoolDate()},status:{$in:['PENDING','APPROVED']},$or:[{fromBus:record.busNumber},{toBus:record.busNumber}]}).session(session),409,'This bus has active bus swaps. Cancel them before removing its staff.');
     await record.deleteOne({session});await audit(req,'BUS_STAFF_REMOVED',record._id,{staffId:record.staffId,busNumber:record.busNumber},session);
   });
   ok(res,{},'Bus staff removed.');
@@ -111,7 +125,6 @@ router.delete('/students/:id',requirePermission('students.manage'),wrap(async(re
     const student=await Student.findById(req.params.id).session(session);
     assert(student,404,'Student not found.');
     assert(!await GatePass.exists({student:student._id,status:{$in:['DRAFT','PARENT_VERIFICATION_PENDING','PARENT_VERIFIED','ADMIN_APPROVAL_PENDING','APPROVED','READY_FOR_EXIT','EXITED']}}).session(session),409,'Cancel or complete this student’s active gate passes before deleting the student.');
-    assert(!await BusSwap.exists({student:student._id,date:{$gte:schoolDate()},status:{$in:['PENDING','APPROVED']}}).session(session),409,'Cancel active bus swaps before deleting this student.');
     await student.deleteOne({session});
     await audit(req,'STUDENT_DELETED',student._id,{},session);
   });
@@ -260,7 +273,7 @@ for(const action of ['check-in','check-out'])router.post(`/visitors/:id/${action
 const directorySchema=z.object({
  employeeId:text.max(40),name:text.max(100),staffRole:z.string().trim().max(100),designation:z.string().trim().max(200),
  mobile:z.string().regex(/^(?:\+?[1-9]\d{9,14})?$/),email:z.union([z.string().email(),z.literal('')]).transform(v=>v.toLowerCase()),
- photo:z.union([z.literal(''),z.string().regex(/^\/api\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/)]),
+ photo:z.union([z.literal(''),z.string().regex(/^(\/api\/uploads\/[a-f0-9-]+\.(jpg|png|webp)|https:\/\/res\.cloudinary\.com\/[^\s]+)$/)]),
  address:z.string().trim().max(500),dateOfBirth:z.string().datetime().nullable(),dateOfJoining:z.string().datetime().nullable(),active:z.boolean()
 }).strict();
 router.patch('/staff-directory/:id/status',requirePermission('staff.manage'),validate(z.object({active:z.boolean()}).strict()),wrap(async(req,res)=>{

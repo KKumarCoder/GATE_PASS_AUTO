@@ -2,10 +2,20 @@ import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import axios from 'axios';
 import {qrImage} from '../qr/qr.service.js';
 const uploadDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../uploads');
 async function readPhoto(url) {
-  if (!url || !/^\/api\/uploads\/[a-f0-9-]+\.(jpg|png)$/.test(url)) return null;
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
+      return Buffer.from(res.data);
+    } catch {
+      return null;
+    }
+  }
+  if (!/^\/api\/uploads\/[a-f0-9-]+\.(jpg|png)$/.test(url)) return null;
   try { return await fs.readFile(path.join(uploadDir, path.basename(url))); } catch { return null; }
 }
 const navy = '#082b50', gold = '#c7983e', muted = '#546b80', line = '#bac7d1';

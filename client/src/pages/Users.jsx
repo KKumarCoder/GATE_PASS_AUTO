@@ -61,10 +61,10 @@ const MODULE_CATEGORIES = [
   {
     id: 'transport',
     title: 'Bus & Transport',
-    subtitle: 'Temporary bus swaps & driver directory',
+    subtitle: 'Bus staff & driver directory',
     icon: Bus,
     color: '#0891b2',
-    keys: ['bus-swaps.view', 'bus-swaps.create', 'bus-swaps.approve', 'bus-staff.view']
+    keys: ['bus-staff.view']
   },
   {
     id: 'admin',
@@ -94,9 +94,6 @@ const PERMISSION_DESCRIPTIONS = {
   'visitors.view': 'View campus visitor logs, expected departure times and visits.',
   'visitors.create': 'Register campus visitors, capture purpose and print QR badges.',
   'visitors.move': 'Record visitor check-in and check-out at school gates.',
-  'bus-swaps.view': 'View temporary student bus route change requests.',
-  'bus-swaps.create': 'Submit student temporary bus change requests with parent OTP.',
-  'bus-swaps.approve': 'Approve or reject bus interchange requests before bus departure.',
   'bus-staff.view': 'View and manage bus numbers, drivers, conductors and mobile contacts.',
   'logs.view': 'Live chronological stream of all gate entrance and exit events.',
   'audit.view': 'Detailed security audit logs tracking who made changes in the system.',
