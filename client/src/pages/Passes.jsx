@@ -24,7 +24,7 @@ export function Passes({pending=false,outside=false}){
   const q=useDebounce(search);
   const typeParam=outside||pending?'':`&type=${passType.toLowerCase()}`;
   const queryString=`/gatepasses?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}&from=${from}&to=${to}&page=${page}&limit=${limit}&deleted=${deleted&&!pending&&!outside&&passType!=='STAFF'}${typeParam}`;
-  const query=useData(outside?'/reports/outside-campus':queryString);
+  const query=useData(outside?'/reports/outside-campus':queryString,{keepPrevious:Boolean(search)});
   async function updateStatus(){
     setBusy(true);
     try{await act(()=>post(`/gatepasses/${statusTarget._id}/${newStatus.toLowerCase()}`,{reason}),'Gate pass status updated');setStatusTarget(null);setNewStatus('');setReason('');query.reload();}
@@ -111,7 +111,7 @@ const localDate=offset=>{const d=new Date(Date.now()+offset);return new Date(d.g
 export function NewPass(){
   const [params]=useSearchParams(),[search,setSearch]=useState(''),[student,setStudent]=useState(null),[step,setStep]=useState(1),[activePass,setActivePass]=useState(null),navigate=useNavigate(),{user}=useAuth();
   const [otp,setOtp]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpCooldown,setOtpCooldown]=useState(0),[approveBusy,setApproveBusy]=useState(false),[qrData,setQrData]=useState(null);
-  const q=useDebounce(search),query=useData(search?`/students?q=${encodeURIComponent(q)}&status=ACTIVE`:null),drivers=useData('/bus-drivers'),settings=useData('/settings');
+  const q=useDebounce(search),query=useData(q.trim()?`/students?q=${encodeURIComponent(q.trim())}&status=ACTIVE`:null,{keepPrevious:true}),drivers=useData('/bus-drivers'),settings=useData('/settings');
   const consoleOTP=settings.data?.otpDeliveryMode==='console';
   const admin=can(user,'passes.approve');
   const {register,handleSubmit,setValue,watch,reset,formState:{isSubmitting,errors}}=useForm({defaultValues:{recurrence:'SINGLE',requestType:'PARENT_REQUEST',requestedExit:localDate(60000),expectedReturn:'',returnRequired:false,guardianType:'Father',busNumber:''}});
@@ -233,9 +233,9 @@ export function NewPass(){
     <div className="form-layout">
       <section className="card">
         {step===1&&<>
-          <div className="section-head"><div><h2>Find your student</h2><p>Search the school’s registered student directory.</p></div></div>
-          <div className="search-input large-input"><Search size={19}/><input placeholder="Name, admission number or registered mobile" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-          {search&&<DataState query={query}><div className="student-results">{query.data?.items.length?query.data.items.map(s=><button className={student?._id===s._id?'selected':''} key={s._id} onClick={()=>setStudent(s)}><Avatar name={s.name} photo={s.photo}/><div><strong>{s.name}</strong><small>{s.admissionNumber} · Class {s.className}-{s.section}</small></div><span>Select</span></button>):<Empty title="No active students match"/>}</div></DataState>}
+          <div className="section-head"><div><h2>Find your student</h2><p>Search by admission number, student name, father name or mobile.</p></div>{query.fetching&&<AppLoader inline label="Searching…"/>}</div>
+          <div className="search-input large-input"><Search size={19}/><input placeholder="Admission no., name, father name or mobile" value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&query.data?.items?.length){e.preventDefault();setStudent(query.data.items[0]);}}}/></div>
+          {q.trim()&&<DataState query={query}><div className="student-results">{query.data?.items.length?query.data.items.map(s=><button className={student?._id===s._id?'selected':''} key={s._id} onClick={()=>setStudent(s)}><Avatar name={s.name} photo={s.photo}/><div><strong>{s.name}</strong><small>Adm: {s.admissionNumber} · Class {s.className}-{s.section}{s.fatherName?` · S/D/o ${s.fatherName}`:''} · {s.primaryMobile}</small></div><span>Select</span></button>):<Empty title="No active students match"/>}</div></DataState>}
           {student&&<div className="student-summary"><Avatar name={student.name} photo={student.photo} large/><div><h2>{student.name}</h2><p>{student.admissionNumber} · {student.className}-{student.section}</p><small>Father: {student.fatherName||'—'} · Mother: {student.motherName||'—'}</small><p>{student.primaryMobile}</p></div></div>}
           <div className="form-footer"><button className="button primary" disabled={!student} onClick={()=>setStep(2)}>Continue to departure details →</button></div>
         </>}

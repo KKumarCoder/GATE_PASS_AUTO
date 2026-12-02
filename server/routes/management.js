@@ -49,10 +49,85 @@ router.post('/uploads',requirePermission('students.manage','visitors.create','se
   ok(res,{url:`/api/uploads/${filename}`},'Image uploaded.',201);
 }));
 router.get('/uploads/:file',wrap(async(req,res)=>{assert(/^[a-f0-9-]+\.(jpg|png|webp)$/.test(req.params.file),400,'Invalid file.');res.set('Cache-Control','private, max-age=300');res.sendFile(path.join(uploadDir,req.params.file));}));
+function studentTokenClause(re) {
+  return [
+    { admissionNumber: re },
+    { name: re },
+    { primaryMobile: re },
+    { alternativeMobile: re },
+    { fatherName: re },
+    { motherName: re },
+    { rollNumber: re },
+    { villageName: re },
+    { email: re },
+    { className: re },
+    { section: re },
+  ];
+}
+
+function scoreStudentMatch(student, rawQ, tokens) {
+  const qLower = rawQ.toLowerCase();
+  const qDigits = rawQ.replace(/\D/g, '');
+  const adm = String(student.admissionNumber || '').trim().toLowerCase();
+  const name = String(student.name || '').trim().toLowerCase();
+  const roll = String(student.rollNumber || '').trim().toLowerCase();
+  const father = String(student.fatherName || '').trim().toLowerCase();
+  const mother = String(student.motherName || '').trim().toLowerCase();
+  const village = String(student.villageName || '').trim().toLowerCase();
+  const email = String(student.email || '').trim().toLowerCase();
+  const mobFull = String(student.primaryMobile || '').replace(/\D/g, '');
+  const mobLocal = mobFull.replace(/^91(?=\d{10}$)/, '');
+  const altFull = String(student.alternativeMobile || '').replace(/\D/g, '');
+  const altLocal = altFull.replace(/^91(?=\d{10}$)/, '');
+
+  if (adm === qLower) return 10000;
+  if (adm.startsWith(qLower)) return 8000 - Math.min(adm.length, 50);
+  if (name === qLower) return 7000;
+  if (roll && roll === qLower) return 7000;
+  if (qDigits.length >= 6 && (mobLocal === qDigits || mobFull === qDigits || altLocal === qDigits || altFull === qDigits)) return 7000;
+  if (name.startsWith(qLower)) return 6000;
+  const words = name.split(/\s+/);
+  if (words.some(w => w.startsWith(qLower))) return 5000;
+  if (tokens.length > 1 && tokens.every(t => { const tl = t.toLowerCase(); return name.includes(tl) || adm.includes(tl); })) return 4500;
+  if (adm.includes(qLower)) return 4000;
+  if (name.includes(qLower)) return 3000;
+  if (qDigits.length >= 3 && (mobLocal.startsWith(qDigits) || mobLocal.endsWith(qDigits) || altLocal.startsWith(qDigits) || altLocal.endsWith(qDigits))) return 2500;
+  if (roll.startsWith(qLower)) return 2500;
+  if (father.startsWith(qLower) || mother.startsWith(qLower)) return 2000;
+  if (father.includes(qLower) || mother.includes(qLower) || roll.includes(qLower) || village.startsWith(qLower)) return 1500;
+  if (village.includes(qLower) || email.startsWith(qLower)) return 1000;
+  return 500;
+}
+
 router.get('/students',requirePermission('students.view'),wrap(async(req,res)=>{
-  const query={};if(req.query.q){const re={$regex:escapeRegex(String(req.query.q).slice(0,100)),$options:'i'};query.$or=[{name:re},{admissionNumber:re},{primaryMobile:re},{email:re}];}
-  if(req.query.className)query.className=String(req.query.className);if(req.query.section)query.section=String(req.query.section);if(req.query.status)query.status=String(req.query.status);
-  const page=pageNumber.parse(req.query.page);const [items,total]=await Promise.all([Student.find(query).sort({name:1}).skip((page-1)*30).limit(30),Student.countDocuments(query)]);ok(res,{items,total,page});
+  const query={};
+  if(req.query.className)query.className=String(req.query.className);
+  if(req.query.section)query.section=String(req.query.section);
+  if(req.query.status)query.status=String(req.query.status);
+  const page=pageNumber.parse(req.query.page);
+  const limit=z.coerce.number().int().min(5).max(50).default(30).parse(req.query.limit);
+  const rawQ=String(req.query.q||'').trim().slice(0,100);
+  if(!rawQ){
+    const [items,total]=await Promise.all([
+      Student.find(query).select('-lastOtpAt -__v').sort({name:1}).skip((page-1)*limit).limit(limit).lean(),
+      Student.countDocuments(query)
+    ]);
+    return ok(res,{items,total,page});
+  }
+  const tokens=rawQ.split(/\s+/).filter(Boolean);
+  if(tokens.length<=1){
+    const re={$regex:escapeRegex(rawQ),$options:'i'};
+    query.$or=studentTokenClause(re);
+  }else{
+    query.$and=tokens.map(token=>({$or:studentTokenClause({$regex:escapeRegex(token),$options:'i'})}));
+  }
+  const matches=await Student.find(query).select('-lastOtpAt -__v').lean();
+  const ranked=matches
+    .map(student=>({student,score:scoreStudentMatch(student,rawQ,tokens)}))
+    .sort((a,b)=>b.score-a.score||String(a.student.name||'').localeCompare(String(b.student.name||'')))
+    .map(entry=>entry.student);
+  const items=ranked.slice((page-1)*limit,page*limit);
+  ok(res,{items,total:ranked.length,page});
 }));
 router.get('/students/:id',requirePermission('students.view'),wrap(async(req,res)=>{objectId.parse(req.params.id);const record=await Student.findById(req.params.id);assert(record,404,'Student not found.');ok(res,record);}));
 router.get('/bus-drivers',requirePermission('passes.create'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().select('busNumber driverName email mobile phone whatsappEnabled whatsappNumber').sort({busNumber:1}).lean().then(items=>items.map(({busNumber,driverName,email,mobile,phone,whatsappEnabled,whatsappNumber})=>({busNumber,driverName,emailConfigured:Boolean(email),whatsappConfigured:Boolean(whatsappEnabled!==false&&(whatsappNumber||mobile||phone))})))})));

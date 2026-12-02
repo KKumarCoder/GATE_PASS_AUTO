@@ -181,6 +181,16 @@ export const settingsSchema = z
         enabled: z.boolean().optional().default(false),
         templateName: z.string().trim().max(100).optional().default(""),
         language: z.string().trim().max(20).optional().default("en"),
+        headerImageUrl: z.union([z.literal(""), z.string().trim().url().max(500).refine(u => /^https:\/\//i.test(u), "Use an HTTPS image URL.")]).optional().default(""),
+      })
+      .strict()
+      .optional(),
+    parentExitWhatsApp: z
+      .object({
+        enabled: z.boolean().optional().default(false),
+        templateName: z.string().trim().max(100).optional().default(""),
+        language: z.string().trim().max(20).optional().default("en"),
+        headerImageUrl: z.union([z.literal(""), z.string().trim().url().max(500).refine(u => /^https:\/\//i.test(u), "Use an HTTPS image URL.")]).optional().default(""),
       })
       .strict()
       .optional(),

@@ -167,6 +167,7 @@ export async function sendDriverWhatsAppNotice(passId, gate, retry = false) {
   const waConfig = settings?.busDriverWhatsApp || {};
   const templateName = String(waConfig.templateName || process.env.APITXT_BUS_DRIVER_TEMPLATE || "").trim();
   const language = String(waConfig.language || process.env.APITXT_BUS_DRIVER_LANGUAGE || "en").trim() || "en";
+  const headerImageUrl = String(waConfig.headerImageUrl || "").trim() || undefined;
   const globalEnabled = Boolean(waConfig.enabled);
   const driverEnabled = driver ? driver.whatsappEnabled !== false : false;
 
@@ -231,6 +232,7 @@ export async function sendDriverWhatsAppNotice(passId, gate, retry = false) {
       mobile: normalizedMobile,
       templateName,
       language,
+      headerImageUrl,
       bodyParams,
     });
     notification.status = "SENT";

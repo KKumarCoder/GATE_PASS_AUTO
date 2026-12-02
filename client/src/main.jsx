@@ -12,6 +12,7 @@ import {
 } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { useTheme } from "./hooks/useTheme";
 import { Loading } from "./components/UI";
 import AppLayout from "./layouts/AppLayout";
 import { Login, ResetPassword, ParentApproval, ParentPass } from "./pages/Auth";
@@ -54,6 +55,7 @@ function LoginRoute() {
   return user ? <Navigate to={home(user)} replace /> : <Login />;
 }
 function App() {
+  useTheme();
   return (
     <AuthProvider>
       <BrowserRouter>

@@ -11,7 +11,21 @@ export default function StaffDirectory({ query, onRequest, createOpen, setCreate
     const setIsCreate = setCreateOpen || setInternalCreate;
 
     const items = query.data?.items || [], roles = [...new Set(items.map(s => s.staffRole).filter(Boolean))].sort();
-    const filtered = items.filter(s => (!role || s.staffRole === role) && (!status || s.active === (status === 'active')) && [s.name, s.employeeId, s.mobile, s.email, s.designation].some(v => String(v || '').toLowerCase().includes(search.toLowerCase())));
+    const qLower = search.trim().toLowerCase();
+    const scoreStaff = s => {
+        if (!qLower) return 0;
+        const emp = String(s.employeeId || '').toLowerCase();
+        const nm = String(s.name || '').toLowerCase();
+        const mob = String(s.mobile || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+        if (emp === qLower) return 5;
+        if (emp.startsWith(qLower)) return 4;
+        if (nm === qLower || mob === qLower) return 3;
+        if (nm.startsWith(qLower)) return 2;
+        return 1;
+    };
+    const filtered = items
+        .filter(s => (!role || s.staffRole === role) && (!status || s.active === (status === 'active')) && (!qLower || [s.name, s.employeeId, s.mobile, s.email, s.designation].some(v => String(v || '').toLowerCase().includes(qLower))))
+        .sort((a, b) => scoreStaff(b) - scoreStaff(a) || String(a.name || '').localeCompare(String(b.name || '')));
 
     const total = filtered.length;
     const paginated = filtered.slice((page - 1) * limit, page * limit);

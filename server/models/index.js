@@ -85,7 +85,10 @@ export const Student = make(
   },
   [
     [{ name: 1 }, {}],
+    [{ status: 1, name: 1 }, {}],
     [{ className: 1, section: 1 }, {}],
+    [{ fatherName: 1 }, {}],
+    [{ rollNumber: 1 }, {}],
   ],
 );
 export const BusDriver = make(
@@ -116,6 +119,10 @@ export const GatePass = make(
     busDriverWhatsAppStatus: {
       type: String,
       enum: ["PENDING", "SENDING", "SENT", "FAILED", "UNCONFIGURED", "DISABLED"],
+    },
+    parentWhatsAppStatus: {
+      type: String,
+      enum: ["SENT", "FAILED", "UNCONFIGURED", "DISABLED"],
     },
     requestedBy: ref("User"),
     requestType: String,
@@ -358,6 +365,13 @@ export const SystemSetting = make("SystemSetting", {
     enabled: { type: Boolean, default: false },
     templateName: { type: String, default: "" },
     language: { type: String, default: "en" },
+    headerImageUrl: { type: String, default: "" },
+  },
+  parentExitWhatsApp: {
+    enabled: { type: Boolean, default: false },
+    templateName: { type: String, default: "" },
+    language: { type: String, default: "en" },
+    headerImageUrl: { type: String, default: "" },
   },
 });
 export const Counter = make("Counter", {

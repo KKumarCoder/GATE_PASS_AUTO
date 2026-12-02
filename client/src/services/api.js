@@ -11,7 +11,7 @@ api.interceptors.response.use(response=>response,error=>{
     return refreshing.then(()=>api(config),e=>{setToken(null);window.dispatchEvent(new Event('srps:logout'));throw e;});
   }return Promise.reject(error);
 });
-export const get=async url=>(await api.get(url)).data.data;
+export const get=async(url,config={})=>(await api.get(url,config)).data.data;
 export const post=async(url,data={})=>(await api.post(url,data)).data.data;
 export const message=e=>e.response?.data?.message||'Unable to reach the server. Please try again.';
 export async function download(url,filename){const response=await api.get(url,{responseType:'blob'});const blob=URL.createObjectURL(response.data);const a=document.createElement('a');a.href=blob;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(blob),1000);}

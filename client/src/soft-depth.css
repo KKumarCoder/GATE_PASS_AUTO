@@ -55,7 +55,8 @@
 }
 @media screen {
 :root{--depth-surface:#eaf0f5;--depth-light:#fff;--depth-shadow:#c7d1dc;--depth-ink:#263b55;--depth-muted:#526781}
-body:has(.app-shell[data-theme="dark"]){--depth-surface:#202d40;--depth-light:#2c3d54;--depth-shadow:#131d2c;--depth-ink:#eef5ff;--depth-muted:#b5c6db}
+html[data-theme="dark"],body:has(.app-shell[data-theme="dark"]){--depth-surface:#202d40;--depth-light:#2c3d54;--depth-shadow:#131d2c;--depth-ink:#eef5ff;--depth-muted:#b5c6db;color-scheme:dark}
+html[data-theme="dark"] body{background:var(--depth-surface);color:var(--depth-ink)}
 :is(.app-shell,.auth-page,.public-page,.modal) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),select,textarea){background-color:var(--depth-surface);color:var(--depth-ink);border:1px solid var(--depth-light);border-radius:16px;box-shadow:inset 4px 4px 8px var(--depth-shadow),inset -4px -4px 8px var(--depth-light);transition:box-shadow .2s,outline-color .2s}
 :is(.app-shell,.auth-page,.public-page,.modal) :is(input,textarea)::placeholder{color:var(--depth-muted);opacity:.85}
 :is(.app-shell,.auth-page,.public-page,.modal) :is(input,select,textarea):focus-visible{outline:2px solid #168cda;outline-offset:3px}

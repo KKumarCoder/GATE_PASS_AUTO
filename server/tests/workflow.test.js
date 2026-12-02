@@ -64,6 +64,23 @@ test('student RBAC, unique admissions and validation',async()=>{
  assert.equal((await api('get','/students/not-an-id')).status,400);
  assert.equal((await api('get','/students?q=%5B')).status,200);
 });
+test('student search ranks exact and prefix admission/name matches first before mobile substrings',async()=>{
+ const sPhone=await Student.create({name:'ADITYA',admissionNumber:'395',className:'6',section:'VENUS',primaryMobile:'+919728117800',email:'aditya@school.test',fatherName:'Ramesh'});
+ const sAdmPrefix=await Student.create({name:'AARAV',admissionNumber:'2815',className:'7',section:'MARS',primaryMobile:'+919800000001',email:'aarav@school.test',fatherName:'Suresh'});
+ const sExact=await Student.create({name:'SIDDHARTH',admissionNumber:'281',className:'5',section:'MARS',primaryMobile:'+919813351880',email:'siddharth@school.test',fatherName:'Mahesh'});
+ const res=await api('get','/students?q=281&status=ACTIVE');
+ assert.equal(res.status,200);
+ assert.equal(res.body.data.items[0].admissionNumber,'281');
+ assert.equal(res.body.data.items[1].admissionNumber,'2815');
+ assert.equal(res.body.data.items[2].admissionNumber,'395');
+ const fatherRes=await api('get','/students?q=Mahesh');
+ assert.equal(fatherRes.status,200);
+ assert.equal(fatherRes.body.data.items[0]._id,String(sExact._id));
+ const multiRes=await api('get','/students?q=SIDDHARTH%205');
+ assert.equal(multiRes.status,200);
+ assert.equal(multiRes.body.data.items[0]._id,String(sExact._id));
+ await Student.deleteMany({_id:{$in:[sPhone._id,sAdmPrefix._id,sExact._id]}});
+});
 test('a student can only have one gate pass for each requested exit date',async()=>{
  const localStudent=await Student.create({name:'One Pass Student',admissionNumber:'ONE-PASS-001',className:'VIII',section:'A',primaryMobile:'+919876540099'});
  const requestedExit=new Date(Date.now()+2*86400000+3600000).toISOString();
@@ -720,6 +737,55 @@ test('bus driver exit sends WhatsApp via APITxT when enabled, respects per-drive
  assert.equal(exit2.body.data.busDriverNoticeStatus,'SENT');
  assert.equal(exit2.body.data.busDriverWhatsAppStatus,'DISABLED');
  assert.equal(emails.length,2);assert.equal(waCalls.length,1);
+});
+
+test('parent exit WhatsApp alert sends via APITxT when enabled and supports retry without duplicates',async t=>{
+ const {default:axios}=await import('axios');
+ const keys=['APITXT_AUTH_KEY','APITXT_WHATSAPP_AUTH_KEY','APITXT_WHATSAPP_PROJECT_REF_ID'],saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ t.after(async()=>{
+  for(const k of keys){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}
+  await models.SystemSetting.updateOne({key:'school'},{$unset:{parentExitWhatsApp:1}});
+ });
+ process.env.APITXT_AUTH_KEY='parent-wa-secret';
+ process.env.APITXT_WHATSAPP_PROJECT_REF_ID='PROJ_TEST_PARENT';
+ const waCalls=[];let failWA=true;
+ t.mock.method(axios,'post',async(url,body)=>{
+  if(url==='https://apitxt.com/api/sendWA'){
+   if(failWA)return {data:{status:500}};
+   waCalls.push(body);
+   return {data:{status:200,request_id:'WA_PARENT_1'}};
+  }
+  throw new Error('unexpected axios call: '+url);
+ });
+ const settings=await api('get','/settings');
+ await api('put','/settings').send({
+  schoolName:settings.body.data.schoolName,address:settings.body.data.address,logo:settings.body.data.logo||'',
+  gates:settings.body.data.gates,validityHours:settings.body.data.validityHours,otpExpiryMinutes:settings.body.data.otpExpiryMinutes,
+  emergencyEnabled:settings.body.data.emergencyEnabled,requireParent:true,notificationTemplates:settings.body.data.notificationTemplates||{},
+  parentExitWhatsApp:{enabled:true,templateName:'srps_parent_exit',language:'hi'}
+ });
+ const pass=await create(teacher,{...input()});
+ await otpReady(pass);await api('post',`/gatepasses/${pass._id}/approve`).send({});
+ await GatePass.updateOne({_id:pass._id},{'timing.requestedExit':new Date(Date.now()-60000)});
+ const exited=await api('post',`/gatepasses/${pass._id}/exit`,guard).send({gate:'Main Gate'});
+ assert.equal(exited.status,200);
+ assert.equal(exited.body.data.parentWhatsAppStatus,'FAILED');
+ assert.equal(waCalls.length,0);
+ failWA=false;
+ const retried=await api('post',`/gatepasses/${pass._id}/retry-parent-notice`,guard).send({gate:'Main Gate'});
+ assert.equal(retried.status,200);
+ assert.equal(retried.body.data.parentWhatsAppStatus,'SENT');
+ assert.equal(waCalls.length,1);
+ assert.equal(waCalls[0].mobiles,'919876543210');
+ assert.equal(waCalls[0].template_name,'srps_parent_exit');
+ assert.equal(waCalls[0].language,'hi');
+ assert.equal(waCalls[0].body_params.length,5);
+ assert.equal(waCalls[0].body_params[0],'Student Kumar');
+ assert.equal(waCalls[0].body_params[1],'IX-A');
+ assert.ok(waCalls[0].body_params[4].includes('Medical appointment'));
+ const secondRetry=await api('post',`/gatepasses/${pass._id}/retry-parent-notice`,guard).send({gate:'Main Gate'});
+ assert.equal(secondRetry.status,200);
+ assert.equal(waCalls.length,1);
 });
 
 test('manual verification exception requires a reason and administrator approval',async()=>{
