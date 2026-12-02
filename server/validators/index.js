@@ -135,6 +135,8 @@ export const busStaffSchema = z.object({
   driverName: text.max(100),
   busNumber: text.max(40).transform((value) => value.toUpperCase()),
   mobile: phone,
+  whatsappEnabled: z.boolean().optional().default(true),
+  whatsappNumber: z.union([phone, z.literal("")]).optional().default(""),
   email: z.string().trim().email().max(254).toLowerCase(),
   photo: image,
 }).strict();
@@ -172,6 +174,14 @@ export const settingsSchema = z
     requireParent: z.literal(true),
     notificationTemplates: z
       .object({ requested: opt, approved: opt, exited: opt, returned: opt })
+      .strict()
+      .optional(),
+    busDriverWhatsApp: z
+      .object({
+        enabled: z.boolean().optional().default(false),
+        templateName: z.string().trim().max(100).optional().default(""),
+        language: z.string().trim().max(20).optional().default("en"),
+      })
       .strict()
       .optional(),
   })

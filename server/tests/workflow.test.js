@@ -630,7 +630,7 @@ test('admins manage bus staff and drivers are emailed only after exit, with retr
  assert.equal(duplicate.status,409);
  const edited=await api('put',`/bus-staff/${created.body.data._id}`).send({staffId:'DRV-12',driverName:'Driver Test Updated',busNumber:'12',mobile:'+919876543210',email:'driver12@school.test',photo:''});
  assert.equal(edited.status,200,JSON.stringify(edited.body));
- const list=await api('get','/bus-drivers');assert.equal(list.status,200);assert.deepEqual(list.body.data.items,[{busNumber:'12',driverName:'Driver Test Updated',emailConfigured:true}]);assert.equal(JSON.stringify(list.body).includes('driver12@school.test'),false);
+ const list=await api('get','/bus-drivers');assert.equal(list.status,200);assert.deepEqual(list.body.data.items,[{busNumber:'12',driverName:'Driver Test Updated',emailConfigured:true,whatsappConfigured:true}]);assert.equal(JSON.stringify(list.body).includes('driver12@school.test'),false);
  const pass=await create(teacher,{...input(),busNumber:'12'});assert.equal(pass.busNumber,'12');assert.equal(pass.busDriverNoticeStatus,'PENDING');
  assert.equal(outgoing.length,0);assert.equal(await Notification.countDocuments({event:'BUS_DRIVER_EXIT_NOTICE'}),0);
  assert.equal((await api('put',`/bus-staff/${created.body.data._id}`).send({staffId:'DRV-12',driverName:'Driver Test Updated',busNumber:'13',mobile:'+919876543210',email:'driver12@school.test',photo:''})).status,409);
@@ -653,6 +653,73 @@ test('admins manage bus staff and drivers are emailed only after exit, with retr
  assert.equal((await api('post',`/gatepasses/${pass._id}/return`,guard).send({gate:'Main Gate'})).status,200);
  assert.equal((await api('delete',`/bus-staff/${created.body.data._id}`)).status,200);
  assert.equal((await api('get','/bus-drivers')).body.data.items.length,0);
+});
+
+test('bus driver exit sends WhatsApp via APITxT when enabled, respects per-driver toggle, and retries independently',async t=>{
+ const {default:axios}=await import('axios');
+ const {default:nodemailer}=await import('nodemailer');
+ const {env}=await import('../config/env.js');
+ const keys=['APITXT_AUTH_KEY','APITXT_WHATSAPP_AUTH_KEY','APITXT_WHATSAPP_PROJECT_REF_ID'],saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ const configKeys=['smtpHost','smtpPort','smtpUser','smtpPass','smtpFrom'],savedEnv=Object.fromEntries(configKeys.map(k=>[k,env[k]]));
+ t.after(async()=>{
+  for(const k of keys){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}
+  for(const k of configKeys)env[k]=savedEnv[k];
+  await models.SystemSetting.updateOne({key:'school'},{$unset:{busDriverWhatsApp:1}});
+  await models.BusDriver.deleteMany({busNumber:{$in:['21','22']}});
+ });
+ process.env.APITXT_AUTH_KEY='wa-secret-key';
+ process.env.APITXT_WHATSAPP_PROJECT_REF_ID='PROJ_TEST_BUS';
+ Object.assign(env,{smtpHost:'smtp.school.test',smtpPort:587,smtpUser:'smtp-user',smtpPass:'test-only-password',smtpFrom:'SRPS <gatepass@school.test>'});
+ const emails=[],waCalls=[];let failWA=false;
+ t.mock.method(nodemailer,'createTransport',()=>({sendMail:async msg=>{emails.push(msg);}}));
+ t.mock.method(axios,'post',async(url,body)=>{
+  if(url==='https://apitxt.com/api/sendWA'){
+   if(failWA)return {data:{status:500}};
+   waCalls.push(body);
+   return {data:{status:200,request_id:'WA_BUS_1'}};
+  }
+  throw new Error('unexpected axios call: '+url);
+ });
+ const settings=await api('get','/settings');
+ await api('put','/settings').send({
+  schoolName:settings.body.data.schoolName,address:settings.body.data.address,logo:settings.body.data.logo||'',
+  gates:settings.body.data.gates,validityHours:settings.body.data.validityHours,otpExpiryMinutes:settings.body.data.otpExpiryMinutes,
+  emergencyEnabled:settings.body.data.emergencyEnabled,requireParent:true,notificationTemplates:settings.body.data.notificationTemplates||{},
+  busDriverWhatsApp:{enabled:true,templateName:'srps_bus_exit',language:'en_US'}
+ });
+ const d1=await api('post','/bus-staff').send({staffId:'DRV-21',driverName:'Driver WA On',busNumber:'21',mobile:'+919876543221',whatsappNumber:'+919999888877',whatsappEnabled:true,email:'drv21@school.test',photo:''});
+ assert.equal(d1.status,201);assert.equal(d1.body.data.whatsappEnabled,true);assert.equal(d1.body.data.whatsappNumber,'+919999888877');
+ const d2=await api('post','/bus-staff').send({staffId:'DRV-22',driverName:'Driver WA Off',busNumber:'22',mobile:'+919876543222',whatsappEnabled:false,email:'drv22@school.test',photo:''});
+ assert.equal(d2.status,201);assert.equal(d2.body.data.whatsappEnabled,false);
+ const p1=await create(teacher,{...input(),busNumber:'21'});
+ await otpReady(p1);await api('post',`/gatepasses/${p1._id}/approve`).send({});
+ await GatePass.updateOne({_id:p1._id},{'timing.requestedExit':new Date(Date.now()-60000)});
+ failWA=true;
+ const exit1=await api('post',`/gatepasses/${p1._id}/exit`,guard).send({gate:'Main Gate'});
+ assert.equal(exit1.status,200);
+ assert.equal(exit1.body.data.busDriverNoticeStatus,'SENT');
+ assert.equal(exit1.body.data.busDriverWhatsAppStatus,'FAILED');
+ assert.equal(emails.length,1);assert.equal(waCalls.length,0);
+ failWA=false;
+ const retry1=await api('post',`/gatepasses/${p1._id}/retry-driver-notice`,guard).send({gate:'Main Gate'});
+ assert.equal(retry1.status,200);
+ assert.equal(retry1.body.data.busDriverNoticeStatus,'ALREADY_SENT');
+ assert.equal(retry1.body.data.busDriverWhatsAppStatus,'SENT');
+ assert.equal(emails.length,1);assert.equal(waCalls.length,1);
+ assert.equal(waCalls[0].mobiles,'919999888877');
+ assert.equal(waCalls[0].template_name,'srps_bus_exit');
+ assert.equal(waCalls[0].language,'en_US');
+ assert.equal(waCalls[0].body_params[0],'Student Kumar');
+ assert.equal(waCalls[0].body_params[2],'21');
+ const s2=await Student.create({name:'Second Student',admissionNumber:'ADM-WA-22',className:'VIII',section:'B',villageName:'Kanhra',primaryMobile:'+919876543200',email:'s2@school.test'});
+ const p2=await create(teacher,{...input(),student:String(s2._id),busNumber:'22'});
+ await otpReady(p2);await api('post',`/gatepasses/${p2._id}/approve`).send({});
+ await GatePass.updateOne({_id:p2._id},{'timing.requestedExit':new Date(Date.now()-60000)});
+ const exit2=await api('post',`/gatepasses/${p2._id}/exit`,guard).send({gate:'Main Gate'});
+ assert.equal(exit2.status,200);
+ assert.equal(exit2.body.data.busDriverNoticeStatus,'SENT');
+ assert.equal(exit2.body.data.busDriverWhatsAppStatus,'DISABLED');
+ assert.equal(emails.length,2);assert.equal(waCalls.length,1);
 });
 
 test('manual verification exception requires a reason and administrator approval',async()=>{

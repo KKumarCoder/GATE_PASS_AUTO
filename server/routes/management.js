@@ -55,8 +55,8 @@ router.get('/students',requirePermission('students.view'),wrap(async(req,res)=>{
   const page=pageNumber.parse(req.query.page);const [items,total]=await Promise.all([Student.find(query).sort({name:1}).skip((page-1)*30).limit(30),Student.countDocuments(query)]);ok(res,{items,total,page});
 }));
 router.get('/students/:id',requirePermission('students.view'),wrap(async(req,res)=>{objectId.parse(req.params.id);const record=await Student.findById(req.params.id);assert(record,404,'Student not found.');ok(res,record);}));
-router.get('/bus-drivers',requirePermission('passes.create'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().select('busNumber driverName email').sort({busNumber:1}).lean().then(items=>items.map(({busNumber,driverName,email})=>({busNumber,driverName,emailConfigured:Boolean(email)})))})));
-router.get('/bus-staff',requirePermission('settings.manage','bus-staff.view'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().sort({busNumber:1}).lean().then(items=>items.map(({_id,staffId,busNumber,driverName,mobile,phone,email,photo})=>({_id,staffId:staffId||'',busNumber,driverName,mobile:mobile||phone||'',email,photo:photo||''})))})));
+router.get('/bus-drivers',requirePermission('passes.create'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().select('busNumber driverName email mobile phone whatsappEnabled whatsappNumber').sort({busNumber:1}).lean().then(items=>items.map(({busNumber,driverName,email,mobile,phone,whatsappEnabled,whatsappNumber})=>({busNumber,driverName,emailConfigured:Boolean(email),whatsappConfigured:Boolean(whatsappEnabled!==false&&(whatsappNumber||mobile||phone))})))})));
+router.get('/bus-staff',requirePermission('settings.manage','bus-staff.view'),wrap(async(req,res)=>ok(res,{items:await BusDriver.find().sort({busNumber:1}).lean().then(items=>items.map(({_id,staffId,busNumber,driverName,mobile,phone,whatsappEnabled,whatsappNumber,email,photo})=>({_id,staffId:staffId||'',busNumber,driverName,mobile:mobile||phone||'',whatsappEnabled:whatsappEnabled!==false,whatsappNumber:whatsappNumber||'',email,photo:photo||''})))})));
 router.post('/bus-staff',requirePermission('settings.manage','bus-staff.view'),validate(busStaffSchema),wrap(async(req,res)=>{
   const {staffId,busNumber}=req.body;
   assert(!await BusDriver.exists({$or:[{staffId},{busNumber}]}),409,'A staff ID or bus number is already registered.');
@@ -74,7 +74,7 @@ router.post('/bus-staff',requirePermission('settings.manage','bus-staff.view'),v
     }
     return record;
   });
-  ok(res,{...staff.toObject(),mobile:staff.mobile||staff.phone},'Bus staff added.',201);
+  ok(res,{...staff.toObject(),mobile:staff.mobile||staff.phone,whatsappEnabled:staff.whatsappEnabled!==false,whatsappNumber:staff.whatsappNumber||''},'Bus staff added.',201);
 }));
 router.put('/bus-staff/:id',requirePermission('settings.manage','bus-staff.view'),validate(busStaffSchema),wrap(async(req,res)=>{
   objectId.parse(req.params.id);
@@ -98,7 +98,7 @@ router.put('/bus-staff/:id',requirePermission('settings.manage','bus-staff.view'
     }
     return record;
   });
-  ok(res,{...staff.toObject(),mobile:staff.mobile||staff.phone},'Bus staff updated.');
+  ok(res,{...staff.toObject(),mobile:staff.mobile||staff.phone,whatsappEnabled:staff.whatsappEnabled!==false,whatsappNumber:staff.whatsappNumber||''},'Bus staff updated.');
 }));
 router.delete('/bus-staff/:id',requirePermission('settings.manage','bus-staff.view'),wrap(async(req,res)=>{
   objectId.parse(req.params.id);
@@ -258,7 +258,7 @@ router.delete('/users/:id',permit(...admins),wrap(async(req,res)=>{
   });
   ok(res,{},'Staff account permanently deleted.');
 }));
-router.get('/settings',wrap(async(req,res)=>{const settings=await SystemSetting.findOne({key:'school'}).lean();const otpChannels={sms:isSmsOTPConfigured(),email:isEmailOTPConfigured()};if(!can(req.user,'settings.manage'))return ok(res,{schoolName:settings?.schoolName,address:settings?.address,logo:settings?.logo,gates:assignedGateFor(req.user)?[assignedGateFor(req.user)]:(settings?.gates||['Main Gate']),otpDeliveryMode:env.otpDeliveryMode,otpChannels});ok(res,{...settings,whatsappProvider:process.env.WHATSAPP_PROVIDER||'none',whatsappConfigured:Boolean(process.env.WHATSAPP_TOKEN),otpDeliveryMode:env.otpDeliveryMode,otpChannels});}));
+router.get('/settings',wrap(async(req,res)=>{const settings=await SystemSetting.findOne({key:'school'}).lean();const otpChannels={sms:isSmsOTPConfigured(),email:isEmailOTPConfigured()};const apitxtWhatsAppConfigured=Boolean((process.env.APITXT_WHATSAPP_AUTH_KEY||process.env.APITXT_AUTH_KEY)?.trim()&&process.env.APITXT_WHATSAPP_PROJECT_REF_ID?.trim());if(!can(req.user,'settings.manage'))return ok(res,{schoolName:settings?.schoolName,address:settings?.address,logo:settings?.logo,gates:assignedGateFor(req.user)?[assignedGateFor(req.user)]:(settings?.gates||['Main Gate']),otpDeliveryMode:env.otpDeliveryMode,otpChannels});ok(res,{...settings,whatsappProvider:process.env.WHATSAPP_PROVIDER||'none',whatsappConfigured:Boolean(process.env.WHATSAPP_TOKEN),apitxtWhatsAppConfigured,otpDeliveryMode:env.otpDeliveryMode,otpChannels});}));
 router.put('/settings',requirePermission('settings.manage'),validate(settingsSchema),wrap(async(req,res)=>{const settings=await transaction(async session=>{const assigned=await User.find({active:true}).select('role assignedGate').session(session);assert(assigned.every(user=>!assignedGateFor(user)||req.body.gates.includes(assignedGateFor(user))),409,'Reassign staff before removing their assigned gate.');const s=await SystemSetting.findOneAndUpdate({key:'school'},req.body,{upsert:true,new:true,session});await audit(req,'SETTINGS_UPDATED',s._id,{},session);return s;});ok(res,settings);}));
 for(const [route,Model,sort] of [['gate-logs',GateEvent,'timestamp'],['audit-logs',AuditLog,'createdAt'],['notifications',Notification,'createdAt']])router.get(`/${route}`,requirePermission(route==='gate-logs'?'logs.view':route==='audit-logs'?'audit.view':'notifications.view'),wrap(async(req,res)=>{const page=pageNumber.parse(req.query.page);const query={};if(req.query.gatePassId){objectId.parse(req.query.gatePassId);query.gatePassId=req.query.gatePassId;}const items=await Model.find(query).sort({[sort]:-1}).skip((page-1)*50).limit(50).populate(route==='notifications'?[]:[{path:'performedBy',select:'name role'}]);ok(res,{items,total:await Model.countDocuments(query),page});}));
 router.get('/visitors',requirePermission('visitors.view'),wrap(async(req,res)=>{const query={};if(req.query.q){const re={$regex:escapeRegex(String(req.query.q).slice(0,100)),$options:'i'};query.$or=[{name:re},{mobile:re},{passNumber:re}];}const page=pageNumber.parse(req.query.page);ok(res,{items:await VisitorPass.find(query).sort({createdAt:-1}).skip((page-1)*30).limit(30),total:await VisitorPass.countDocuments(query),page});}));

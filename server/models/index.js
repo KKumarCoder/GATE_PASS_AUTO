@@ -96,6 +96,8 @@ export const BusDriver = make(
     driverName: { type: String, required: true },
     phone: String,
     mobile: String,
+    whatsappEnabled: { type: Boolean, default: true },
+    whatsappNumber: { type: String, trim: true, default: "" },
     email: { type: String, lowercase: true, trim: true },
     photo: String,
   },
@@ -110,6 +112,10 @@ export const GatePass = make(
     busDriverNoticeStatus: {
       type: String,
       enum: ["PENDING", "SENDING", "SENT", "FAILED", "UNCONFIGURED"],
+    },
+    busDriverWhatsAppStatus: {
+      type: String,
+      enum: ["PENDING", "SENDING", "SENT", "FAILED", "UNCONFIGURED", "DISABLED"],
     },
     requestedBy: ref("User"),
     requestType: String,
@@ -347,6 +353,11 @@ export const SystemSetting = make("SystemSetting", {
     approved: String,
     exited: String,
     returned: String,
+  },
+  busDriverWhatsApp: {
+    enabled: { type: Boolean, default: false },
+    templateName: { type: String, default: "" },
+    language: { type: String, default: "en" },
   },
 });
 export const Counter = make("Counter", {

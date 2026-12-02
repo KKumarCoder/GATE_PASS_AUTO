@@ -26,6 +26,9 @@ export default function Guard(){
   async function retryDriverNotice(){setBusy(true);try{const updated=await act(()=>post(`/gatepasses/${p._id}/retry-driver-notice`,{gate}),'Bus driver notification retried');setRecord({...record,pass:{...p,...updated,student:p.student}});}catch{}finally{setBusy(false);}}
   const noticeStatus=p?.busDriverNoticeStatus;
   const noticeText={PENDING:'Email will be sent after the student exits.',SENDING:'Sending email to the bus driver…',SENT:'Bus driver has been notified by email.',FAILED:'Exit recorded, but the driver email failed.',UNCONFIGURED:'Exit recorded, but driver email or SMTP settings are missing.'}[noticeStatus];
+  const waStatus=p?.busDriverWhatsAppStatus;
+  const waText={PENDING:'WhatsApp alert will be sent after exit (if enabled).',SENDING:'Sending WhatsApp alert to bus driver…',SENT:'Bus driver has been notified on WhatsApp.',FAILED:'Exit recorded, but driver WhatsApp alert failed.',UNCONFIGURED:'Exit recorded, but APITxT WhatsApp template or driver number is missing.',DISABLED:'WhatsApp alert is disabled for this driver or in School Settings.'}[waStatus];
+  const needsDriverRetry=['FAILED','UNCONFIGURED'].includes(noticeStatus)||['FAILED','UNCONFIGURED'].includes(waStatus);
   return <>
     <PageTitle eyebrow="SECURITY DESK" title="Guard station" description="Verify the pass. Confirm identity. Record movement."/>
     <div className="guard-layout">
@@ -63,7 +66,7 @@ export default function Guard(){
               {p.busNumber&&<><dt>Bus number</dt><dd>{p.busNumber}</dd></>}
             </>}
           </dl>
-          {!visitor&&!staffMember&&p.busNumber&&noticeText&&<div className={['FAILED','UNCONFIGURED'].includes(noticeStatus)?'warning-box':'note'}><strong>Bus driver email: {noticeStatus}</strong><p>{noticeText}</p>{['FAILED','UNCONFIGURED'].includes(noticeStatus)&&can(user,'gate.move')&&<button disabled={busy} className="button secondary small" onClick={retryDriverNotice}>{busy&&<AppLoader inline label="Retrying…"/>}Retry email</button>}</div>}
+          {!visitor&&!staffMember&&p.busNumber&&(noticeText||waText)&&<div className={needsDriverRetry?'warning-box':'note'}>{noticeText&&<><strong>Bus driver email: {noticeStatus}</strong><p>{noticeText}</p></>}{waText&&waStatus!=='DISABLED'&&<><strong style={{display:'block',marginTop:noticeText?'6px':0}}>Bus driver WhatsApp: {waStatus}</strong><p>{waText}</p></>}{needsDriverRetry&&can(user,'gate.move')&&<button disabled={busy} className="button secondary small" onClick={retryDriverNotice}>{busy&&<AppLoader inline label="Retrying…"/>}Retry driver notice</button>}</div>}
           {action&&(staffMember?can(user,'staff.move')||can(user,'gate.move'):can(user,visitor?'visitors.move':'gate.move'))&&<><div className="note">{staffMember?'Verify staff identity before recording movement.':'Match the student or visitor identity and accompanying person before continuing.'}</div><button disabled={busy} className="button primary full scan-button" onClick={mark}>{busy&&<AppLoader inline label="Processing…"/>}{['exit','check-out'].includes(action)?<DoorOpen/>:<LogIn/>}{prettyAction(action,staffMember,visitor)}</button></>}
         </>}
       </section>

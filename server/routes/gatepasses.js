@@ -233,7 +233,7 @@ router.post('/scan',requirePermission('gate.move'),validate(z.object({token:z.st
     }
     const updated=await GatePass.findOneAndUpdate(
       {_id:pass._id,status:'READY_FOR_EXIT',expiresAt:{$gt:now},'timing.requestedExit':{$lte:now},...(pass.recurring?.enabled?{'recurring.lastExitDate':{$ne:schoolDate(now)}}:{})},
-      {$set:{status:pass.recurring?.enabled?'READY_FOR_EXIT':pass.timing.expectedReturn?'EXITED':'NO_RETURN_REQUIRED','timing.actualExit':now,'timing.exitGate':req.body.gate,...(pass.recurring?.enabled?{'recurring.lastExitDate':schoolDate(now),...(pass.busNumber?{busDriverNoticeStatus:'PENDING'}:{})}:{})},...(pass.recurring?.enabled?{$push:{'recurring.exits':{date:schoolDate(now),exitedAt:now,gate:req.body.gate,performedBy:req.user._id}}}:{})},
+      {$set:{status:pass.recurring?.enabled?'READY_FOR_EXIT':pass.timing.expectedReturn?'EXITED':'NO_RETURN_REQUIRED','timing.actualExit':now,'timing.exitGate':req.body.gate,...(pass.recurring?.enabled?{'recurring.lastExitDate':schoolDate(now),...(pass.busNumber?{busDriverNoticeStatus:'PENDING',busDriverWhatsAppStatus:'PENDING'}:{})}:{})},...(pass.recurring?.enabled?{$push:{'recurring.exits':{date:schoolDate(now),exitedAt:now,gate:req.body.gate,performedBy:req.user._id}}}:{})},
       {new:true,session},
     );
     if(!updated){
@@ -255,7 +255,7 @@ router.post('/scan',requirePermission('gate.move'),validate(z.object({token:z.st
   const pass=await GatePass.findById(outcome.passId).populate('student').populate('approval.approvedBy','name');
   await notifyPass(pass,'STUDENT_EXITED');
   const busDriverNotice=pass.busNumber?await sendBusDriverExitNotice(pass._id,req.body.gate):undefined;
-  ok(res,{status:'EXIT_ALLOWED',student:{name:pass.student?.name||'Student record deleted',admissionNo:pass.student?.admissionNumber||'Unavailable',className:pass.student?.className||'Unavailable',section:pass.student?.section||'Unavailable'},gatePass:{passId:pass._id,passNumber:pass.gatePassNumber,reason:pass.reason,exitTime:pass.timing.actualExit,gate:pass.timing.exitGate,status:pass.status,busDriverNoticeStatus:busDriverNotice?.status||pass.busDriverNoticeStatus}});
+  ok(res,{status:'EXIT_ALLOWED',student:{name:pass.student?.name||'Student record deleted',admissionNo:pass.student?.admissionNumber||'Unavailable',className:pass.student?.className||'Unavailable',section:pass.student?.section||'Unavailable'},gatePass:{passId:pass._id,passNumber:pass.gatePassNumber,reason:pass.reason,exitTime:pass.timing.actualExit,gate:pass.timing.exitGate,status:pass.status,busDriverNoticeStatus:busDriverNotice?.status||pass.busDriverNoticeStatus,busDriverWhatsAppStatus:busDriverNotice?.whatsappStatus||pass.busDriverWhatsAppStatus}});
 }));
 router.post('/',requirePermission('passes.create'),validate(passSchema),wrap(async(req,res)=>{
   const input=req.body; const emergency=input.requestType==='EMERGENCY';
@@ -287,7 +287,7 @@ router.post('/',requirePermission('passes.create'),validate(passSchema),wrap(asy
     assert(!deletedPass,409,'A deleted gate pass exists for this date. Ask an administrator to restore it from Gate passes → Deleted passes.');
     await GatePassDailyLock.create(dates.map(date=>({student:student._id,passDate:date})),{session,ordered:true});
     if(input.busNumber)assert(await BusDriver.exists({busNumber:input.busNumber}).session(session),400,'Select a bus number from the configured driver list.');
-    const [pass]=await GatePass.create([{gatePassNumber:await number('GP',session),student:student._id,passDate,recurring:recurring?{enabled:true,period:input.recurrence,endDate:input.validUntil,exitTime:schoolTime(input.requestedExit),exits:[]}:undefined,busNumber:input.busNumber||undefined,busDriverNoticeStatus:input.busNumber?'PENDING':undefined,requestedBy:req.user._id,requestType:input.requestType,reason:input.reason,guardian:input.guardian,
+    const [pass]=await GatePass.create([{gatePassNumber:await number('GP',session),student:student._id,passDate,recurring:recurring?{enabled:true,period:input.recurrence,endDate:input.validUntil,exitTime:schoolTime(input.requestedExit),exits:[]}:undefined,busNumber:input.busNumber||undefined,busDriverNoticeStatus:input.busNumber?'PENDING':undefined,busDriverWhatsAppStatus:input.busNumber?'PENDING':undefined,requestedBy:req.user._id,requestType:input.requestType,reason:input.reason,guardian:input.guardian,
       timing:{requestedExit:input.requestedExit,expectedReturn:input.expectedReturn || undefined},isEmergency:emergency,
       emergency:emergency?{...input.emergency,overrideBy:req.user._id}:undefined,status:'DRAFT',parentVerification:input.skipParentVerification?{required:false,verified:false,method:'MANUAL_OVERRIDE',skipReason:input.verificationSkipReason,skippedBy:req.user._id,skippedAt:new Date()}:{required:true,verified:false},approval:{status:'PENDING'},expiresAt:recurring?new Date(`${input.validUntil}T23:59:59.999+05:30`):new Date(new Date(input.requestedExit).getTime()+(settings?.validityHours || 8)*3600000)}],{session});
     await event(req,pass,'PASS_CREATED',session);
@@ -413,13 +413,13 @@ for(const action of ['exit','return']) router.post(`/:id/${action}`,requirePermi
     const query={_id:req.params.id,status:action==='exit'?'READY_FOR_EXIT':'EXITED'};
     if(action==='exit'){query.expiresAt={$gt:new Date()};query['timing.requestedExit']={$lte:new Date()};}else query['timing.expectedReturn']={$ne:null};
     const pass=await GatePass.findOne(query).session(session);assert(pass,409,'Pass is not valid for this operation, is too early, expired, or was already used.');
-    if(action==='exit'){assert(!recurringExitIssue(pass),409,recurringExitIssue(pass));assert(pass.parentVerification.method!=='DEVELOPMENT_OTP'||isConsoleOTPEnabled(),409,'Development-verified passes cannot authorize exit outside development OTP mode.');assert(await Student.exists({_id:pass.student,status:'ACTIVE'}).session(session),409,'Student is no longer active. Contact administration.');pass.timing.actualExit=new Date();pass.timing.exitGate=req.body.gate;pass.status=pass.recurring?.enabled?'READY_FOR_EXIT':pass.timing.expectedReturn?'EXITED':'NO_RETURN_REQUIRED';if(pass.recurring?.enabled){pass.recurring.lastExitDate=schoolDate(pass.timing.actualExit);pass.recurring.exits.push({date:pass.recurring.lastExitDate,exitedAt:pass.timing.actualExit,gate:req.body.gate,performedBy:req.user._id});if(pass.busNumber)pass.busDriverNoticeStatus='PENDING';}}else{pass.timing.actualReturn=new Date();pass.status='RETURNED';}
+    if(action==='exit'){assert(!recurringExitIssue(pass),409,recurringExitIssue(pass));assert(pass.parentVerification.method!=='DEVELOPMENT_OTP'||isConsoleOTPEnabled(),409,'Development-verified passes cannot authorize exit outside development OTP mode.');assert(await Student.exists({_id:pass.student,status:'ACTIVE'}).session(session),409,'Student is no longer active. Contact administration.');pass.timing.actualExit=new Date();pass.timing.exitGate=req.body.gate;pass.status=pass.recurring?.enabled?'READY_FOR_EXIT':pass.timing.expectedReturn?'EXITED':'NO_RETURN_REQUIRED';if(pass.recurring?.enabled){pass.recurring.lastExitDate=schoolDate(pass.timing.actualExit);pass.recurring.exits.push({date:pass.recurring.lastExitDate,exitedAt:pass.timing.actualExit,gate:req.body.gate,performedBy:req.user._id});if(pass.busNumber){pass.busDriverNoticeStatus='PENDING';pass.busDriverWhatsAppStatus='PENDING';}}}else{pass.timing.actualReturn=new Date();pass.status='RETURNED';}
     await pass.save({session});await event(req,pass,action==='exit'?'EXIT':'RETURN',session);return pass;
   });
   await notifyPass(pass,action==='exit'?'STUDENT_EXITED':'STUDENT_RETURNED');
   if(action==='exit'){
     const busDriverNotice=pass.busNumber?await sendBusDriverExitNotice(pass._id,req.body.gate):undefined;
-    return ok(res,{...pass.toObject(),busDriverNoticeStatus:busDriverNotice?.status||pass.busDriverNoticeStatus,busDriverNotice});
+    return ok(res,{...pass.toObject(),busDriverNoticeStatus:busDriverNotice?.status||pass.busDriverNoticeStatus,busDriverWhatsAppStatus:busDriverNotice?.whatsappStatus||pass.busDriverWhatsAppStatus,busDriverNotice});
   }
   ok(res,pass);
 }));
@@ -431,7 +431,7 @@ router.post('/:id/retry-driver-notice',requirePermission('gate.move'),validate(z
   assert(pass,404,'Gate pass not found.');
   assert(pass.busNumber&&(['EXITED','NO_RETURN_REQUIRED'].includes(pass.status)||(pass.recurring?.enabled&&pass.recurring.lastExitDate===schoolDate(new Date()))),409,'A driver notification is available only for a bus-assigned pass after a recorded exit.');
   const busDriverNotice=await sendBusDriverExitNotice(pass._id,req.body.gate,true);
-  return ok(res,{...pass.toObject(),busDriverNoticeStatus:busDriverNotice.status,busDriverNotice});
+  return ok(res,{...pass.toObject(),busDriverNoticeStatus:busDriverNotice.status,busDriverWhatsAppStatus:busDriverNotice.whatsappStatus,busDriverNotice});
 }));
 router.get('/:id/qr',requirePermission('passes.view'),wrap(async(req,res)=>{const pass=await findPass(req);assert(pass.qr?.generatedAt,409,'Pass has not been approved.');ok(res,{image:await qrImage(pass),url:qrUrl(pass)});}));
 router.get('/:id/pdf',requirePermission('passes.view'),wrap(async(req,res)=>{const pass=await findPass(req);assert(pass.qr?.generatedAt,409,'Pass has not been approved.');await passPDF(pass,res,await SystemSetting.findOne({key:'school'}));}));
