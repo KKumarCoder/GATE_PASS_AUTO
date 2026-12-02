@@ -5,7 +5,7 @@ import AppLoader from '../components/AppLoader';
 import {useEffect,useState} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import {useForm} from 'react-hook-form';
-import {Plus,Search,ArrowLeft,ShieldCheck,Download,Printer,Send,Check,Clock,Trash2,CheckCircle2,BriefcaseBusiness} from 'lucide-react';
+import {Plus,Search,ArrowLeft,ShieldCheck,Download,Printer,Send,Check,Clock,Trash2,CheckCircle2,BriefcaseBusiness,Phone} from 'lucide-react';
 import {useData,useDebounce} from '../hooks/useData';
 import {useAuth} from '../context/AuthContext';
 import {post,get,download,api} from '../services/api';
@@ -108,6 +108,63 @@ export function Passes({pending=false,outside=false}){
   </>;
 }
 const localDate=offset=>{const d=new Date(Date.now()+offset);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+function UpdateParentMobileBox({pass,user,channel='sms',disabled=false,onUpdated}){
+  const canEdit=can(user,'students.manage');
+  const [open,setOpen]=useState(false),[mobile,setMobile]=useState(''),[saving,setSaving]=useState(false);
+  if(!pass||pass.status!=='PARENT_VERIFICATION_PENDING')return null;
+  if(!canEdit){
+    return <p className="small muted" style={{margin:'8px 0 0'}}>Parent number closed or lost? Ask an administrator or student-records manager to update it on this pass.</p>;
+  }
+  const submit=async e=>{
+    e.preventDefault();
+    if(!mobile.trim()||saving||disabled)return;
+    setSaving(true);
+    try{
+      const result=await act(()=>post(`/gatepasses/${pass._id}/update-parent-mobile`,{mobile:mobile.trim(),sendOtp:true,channel}));
+      setOpen(false);
+      setMobile('');
+      onUpdated?.(result);
+    }catch{}finally{setSaving(false);}
+  };
+  return <div style={{marginTop:'10px'}}>
+    {!open?(
+      <button
+        type="button"
+        className="button secondary small"
+        disabled={disabled}
+        onClick={()=>{setMobile(pass.student?.primaryMobile||'');setOpen(true);}}
+      >
+        <Phone size={14}/> Number closed / lost? Update parent mobile & send OTP
+      </button>
+    ):(
+      <form onSubmit={submit} className="note" style={{display:'grid',gap:'10px',borderRadius:'8px',marginTop:'6px',alignItems:'stretch'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
+          <strong>Update registered parent mobile</strong>
+          <small className="muted">Current: {pass.student?.primaryMobile||'Not set'}</small>
+        </div>
+        <p className="small muted" style={{margin:0}}>Saves the new active mobile to the student profile, cancels the previous OTP, and sends a fresh OTP immediately without deleting this gate pass.</p>
+        <Field label="New active parent mobile (with country code or 10-digit Indian mobile)">
+          <input
+            type="tel"
+            required
+            placeholder="+919876543210"
+            value={mobile}
+            onChange={e=>setMobile(e.target.value)}
+          />
+        </Field>
+        <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+          <button type="submit" className="button primary small" disabled={saving||disabled||!mobile.trim()}>
+            {saving&&<AppLoader inline label="Updating…"/>}
+            <Send size={14}/> Update mobile & send OTP
+          </button>
+          <button type="button" className="button secondary small" disabled={saving} onClick={()=>setOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    )}
+  </div>;
+}
 export function NewPass(){
   const [params]=useSearchParams(),[search,setSearch]=useState(''),[student,setStudent]=useState(null),[step,setStep]=useState(1),[activePass,setActivePass]=useState(null),navigate=useNavigate(),{user}=useAuth();
   const [otp,setOtp]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpCooldown,setOtpCooldown]=useState(0),[approveBusy,setApproveBusy]=useState(false),[qrData,setQrData]=useState(null);
@@ -296,7 +353,7 @@ export function NewPass(){
           {consoleOTP?(
             <div className="note" role="status" style={{background:'#eef4ff',border:'1px solid #c9dcfe',color:'#1a4480',borderRadius:'8px'}}>
               <strong>Development OTP Mode Active</strong>
-              <p style={{margin:'4px 0 0'}}>The 6-digit verification code has been printed in the server terminal for local testing.</p>
+              <p style={{margin:'4px 0 0'}}>The 6-digit verification code has been printed in the server terminal for local testing. Registered mobile: <strong>{activePass.student?.primaryMobile||'on record'}</strong></p>
             </div>
           ):(
             <div className="note" role="status" style={{borderRadius:'8px'}}>
@@ -304,6 +361,19 @@ export function NewPass(){
               <span>Verification OTP sent to parent’s registered mobile: <strong>{activePass.student?.primaryMobile||'on record'}</strong></span>
             </div>
           )}
+
+          <UpdateParentMobileBox
+            pass={activePass}
+            user={user}
+            channel="sms"
+            disabled={otpBusy}
+            onUpdated={result=>{
+              if(result?.pass)setActivePass(result.pass);
+              if(result?.pass?.student)setStudent(result.pass.student);
+              setOtp('');
+              if(result?.otpSent)setOtpCooldown(60);
+            }}
+          />
 
           <form onSubmit={handleVerifyOtp} style={{padding:'24px 16px',margin:'18px 0',border:'1px solid #dce4f0',borderRadius:'10px',textAlign:'center',background:'#fafcff'}}>
             <div style={{maxWidth:'380px',margin:'0 auto'}}>
@@ -569,6 +639,7 @@ export function PassDetail(){
           <form onSubmit={e=>{e.preventDefault();run('verify-otp',{otp});}}><Field label="6-digit parent OTP"><input inputMode="numeric" pattern="[0-9]{6}" required maxLength={6} value={otp} onChange={e=>setOtp(e.target.value)}/></Field><button disabled={busy} className="button secondary full">{busy&&<AppLoader inline label="Processing…"/>}Verify OTP</button></form>
           <span className="or">OR</span><button disabled={busy} className="button secondary" onClick={()=>run('approval-link')}>{busy&&<AppLoader inline label="Processing…"/>}Send secure approval link</button>
           <p className="small muted">{consoleOTP?'The OTP appears in the backend terminal.':otpChannel==='email'?`Delivery goes to ${p.student.email||'the student email on record'}.`:`Delivery goes to ${p.student.primaryMobile}.`} Codes expire after 5 minutes or the shorter configured duration.</p>
+          <UpdateParentMobileBox pass={p} user={user} channel={otpChannel} disabled={busy} onUpdated={()=>{setOtp('');query.reload();}}/>
         </div>}
         {admin&&p.status==='ADMIN_APPROVAL_PENDING'&&<button disabled={busy} className="button primary full" onClick={()=>run('approve')}>{busy&&<AppLoader inline label="Processing…"/>}<Check size={18}/> Approve gate pass</button>}
         {qr.data&&<div className="action-stack"><button className="button secondary" onClick={()=>act(()=>download(`/gatepasses/${id}/pdf`,`${p.gatePassNumber}.pdf`),'PDF downloaded').catch(()=>{})}><Download size={16}/> Download PDF</button><Link className="button secondary" to={`/gatepasses/${id}/print`}><Printer size={16}/> Print Again · 58mm</Link>{creator&&p.status==='READY_FOR_EXIT'&&<button disabled={busy} className="button secondary" onClick={()=>run('share')}>{busy&&<AppLoader inline label="Processing…"/>}<Send size={16}/> Share via WhatsApp</button>}</div>}

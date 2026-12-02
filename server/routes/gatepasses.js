@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { BusDriver, GateEvent, GatePass, DeletedGatePass, GatePassDailyLock, OTPVerification, Notification, Student, SystemSetting, VisitorPass, StaffPass, StaffMember, User } from '../models/index.js';
 import { authenticate, requirePermission, enforceGate, can } from '../middleware/auth.js';
-import { validate, passSchema, objectId, text, pageNumber } from '../validators/index.js';
+import { validate, passSchema, objectId, text, pageNumber, phone } from '../validators/index.js';
 import { wrap, ok, assert, transaction, number, event, audit, token, hash, escapeRegex } from '../utils/core.js';
 import { assignQR, qrImage, qrUrl, parentPassUrl } from '../services/qr/qr.service.js';
 import { sendOTP, verifyOTP, parentVerified } from '../services/otp/otp.service.js';
@@ -267,10 +267,10 @@ router.post('/scan', requirePermission('gate.move'), validate(z.object({ token: 
     const pass = await StaffPass.findById(outcome.staffPassId).populate('staff', 'name employeeId');
     return ok(res, { status: 'EXIT_ALLOWED', staff: { name: pass.staff?.name || 'Staff record deleted', employeeId: pass.staff?.employeeId || 'Unavailable', department: pass.department || 'Staff' }, gatePass: { passId: pass._id, passNumber: pass.passNumber, reason: pass.reason, exitTime: pass.exitTime, gate: req.body.gate, status: pass.status } });
   }
-  const pass=await GatePass.findById(outcome.passId).populate('student').populate('approval.approvedBy','name');
-  const parentNotice=await notifyPass(pass,'STUDENT_EXITED');
-  const busDriverNotice=pass.busNumber?await sendBusDriverExitNotice(pass._id,req.body.gate):undefined;
-  ok(res,{status:'EXIT_ALLOWED',student:{name:pass.student?.name||'Student record deleted',admissionNo:pass.student?.admissionNumber||'Unavailable',className:pass.student?.className||'Unavailable',section:pass.student?.section||'Unavailable'},gatePass:{passId:pass._id,passNumber:pass.gatePassNumber,reason:pass.reason,exitTime:pass.timing.actualExit,gate:pass.timing.exitGate,status:pass.status,parentWhatsAppStatus:parentNotice?.parentWhatsAppStatus||pass.parentWhatsAppStatus,busDriverNoticeStatus:busDriverNotice?.status||pass.busDriverNoticeStatus,busDriverWhatsAppStatus:busDriverNotice?.whatsappStatus||pass.busDriverWhatsAppStatus}});
+  const pass = await GatePass.findById(outcome.passId).populate('student').populate('approval.approvedBy', 'name');
+  const parentNotice = await notifyPass(pass, 'STUDENT_EXITED');
+  const busDriverNotice = pass.busNumber ? await sendBusDriverExitNotice(pass._id, req.body.gate) : undefined;
+  ok(res, { status: 'EXIT_ALLOWED', student: { name: pass.student?.name || 'Student record deleted', admissionNo: pass.student?.admissionNumber || 'Unavailable', className: pass.student?.className || 'Unavailable', section: pass.student?.section || 'Unavailable' }, gatePass: { passId: pass._id, passNumber: pass.gatePassNumber, reason: pass.reason, exitTime: pass.timing.actualExit, gate: pass.timing.exitGate, status: pass.status, parentWhatsAppStatus: parentNotice?.parentWhatsAppStatus || pass.parentWhatsAppStatus, busDriverNoticeStatus: busDriverNotice?.status || pass.busDriverNoticeStatus, busDriverWhatsAppStatus: busDriverNotice?.whatsappStatus || pass.busDriverWhatsAppStatus } });
 }));
 router.post('/', requirePermission('passes.create'), validate(passSchema), wrap(async (req, res) => {
   const input = req.body; const emergency = input.requestType === 'EMERGENCY';
@@ -401,8 +401,68 @@ router.get('/manual/:number', requirePermission('gate.verify'), wrap(async (req,
 }));
 router.get('/:id', requirePermission('passes.view'), wrap(async (req, res) => ok(res, await findPass(req))));
 const otpLimit = rateLimit({ windowMs: 15 * 60000, limit: 15, message: { success: false, message: 'Too many OTP requests. Try later.', data: {} } });
+const normalizeMobile = value => {
+  const cleaned = String(value ?? '').trim().replace(/[\s()-]/g, '');
+  return /^[6-9]\d{9}$/.test(cleaned) ? `+91${cleaned}` : cleaned;
+};
+const updateParentMobileSchema = z.object({
+  mobile: z.preprocess(normalizeMobile, phone),
+  sendOtp: z.boolean().optional().default(true),
+  channel: z.enum(['sms', 'email']).optional().default('sms'),
+}).strict();
 router.post('/:id/send-otp', requirePermission('passes.create'), otpLimit, validate(z.object({ channel: z.enum(['sms', 'email']).optional() }).strict()), wrap(async (req, res) => ok(res, await sendOTP(req, await findPass(req), req.body.channel), 'OTP delivery request processed.')));
 router.post('/:id/verify-otp', requirePermission('passes.create'), otpLimit, validate(z.object({ otp: z.string().regex(/^\d{6}$/) }).strict()), wrap(async (req, res) => { await findPass(req); ok(res, await verifyOTP(req, req.params.id, req.body.otp), 'Parent verified.'); }));
+router.post('/:id/update-parent-mobile', requirePermission('students.manage'), otpLimit, validate(updateParentMobileSchema), wrap(async (req, res) => {
+  await findPass(req);
+  const { changed } = await transaction(async session => {
+    const pass = await GatePass.findOne({ _id: req.params.id, ...scoped(req) }).session(session);
+    assert(pass, 404, 'Gate pass not found.');
+    assert(pass.status === 'PARENT_VERIFICATION_PENDING', 409, 'Parent mobile can only be updated while the gate pass is awaiting parent verification.');
+    assert(pass.expiresAt > new Date(), 409, 'Gate pass validity has expired.');
+    const student = await Student.findById(pass.student).session(session);
+    assert(student, 404, 'Student record not found.');
+    const previousMobile = student.primaryMobile;
+    const mobileChanged = previousMobile !== req.body.mobile;
+    if (mobileChanged) {
+      // Allow an immediate OTP on the newly registered number while invalidating any OTP/link sent to the lost one.
+      await Student.updateOne(
+        { _id: student._id },
+        { $set: { primaryMobile: req.body.mobile }, $unset: { lastOtpAt: 1 } },
+        { session },
+      );
+      await OTPVerification.deleteMany({ gatePass: pass._id }).session(session);
+      pass.approvalLinkHash = undefined;
+      pass.approvalLinkExpires = undefined;
+      if (['Father', 'Mother', 'Guardian'].includes(pass.guardian?.type)) {
+        pass.guardian.mobile = req.body.mobile;
+      }
+      await pass.save({ session });
+      await event(req, pass, 'PARENT_CONTACT_UPDATED', session);
+      await audit(req, 'STUDENT_PARENT_MOBILE_UPDATED', student._id, {
+        gatePassId: pass._id,
+        gatePassNumber: pass.gatePassNumber,
+        previousMobile,
+        newMobile: req.body.mobile,
+      }, session);
+    }
+    return { changed: mobileChanged };
+  });
+  const refreshed = await findPass(req);
+  if (!req.body.sendOtp) {
+    return ok(res, { pass: refreshed, changed, otpSent: false }, changed ? 'Parent mobile updated.' : 'Registered mobile is unchanged.');
+  }
+  let delivery = null, otpSent = false, otpError = '';
+  try {
+    delivery = await sendOTP(req, refreshed, isConsoleOTPEnabled() ? undefined : req.body.channel);
+    otpSent = true;
+  } catch (err) {
+    otpError = err.message || 'Unable to send OTP automatically.';
+  }
+  const message = otpSent
+    ? (changed ? 'Parent mobile updated and fresh OTP sent.' : 'Fresh OTP sent to registered mobile.')
+    : (changed ? `Parent mobile updated, but OTP could not be sent automatically: ${otpError}` : otpError);
+  ok(res, { pass: refreshed, changed, otpSent, delivery, otpError }, message);
+}));
 router.post('/:id/approval-link', requirePermission('passes.create'), otpLimit, wrap(async (req, res) => {
   const pass = await findPass(req); const secret = token();
   const updated = await GatePass.findOneAndUpdate({ _id: pass._id, status: 'PARENT_VERIFICATION_PENDING', $or: [{ approvalLinkExpires: { $exists: false } }, { approvalLinkExpires: { $lt: new Date(Date.now() + 14 * 60000) } }] }, { $set: { approvalLinkHash: hash(secret), approvalLinkExpires: new Date(Date.now() + 15 * 60000) } }, { new: true });
@@ -437,23 +497,23 @@ for (const action of ['exit', 'return']) router.post(`/:id/${action}`, requirePe
     if (action === 'exit') { assert(!recurringExitIssue(pass), 409, recurringExitIssue(pass)); assert(pass.parentVerification.method !== 'DEVELOPMENT_OTP' || isConsoleOTPEnabled(), 409, 'Development-verified passes cannot authorize exit outside development OTP mode.'); assert(await Student.exists({ _id: pass.student, status: 'ACTIVE' }).session(session), 409, 'Student is no longer active. Contact administration.'); pass.timing.actualExit = new Date(); pass.timing.exitGate = req.body.gate; pass.status = pass.recurring?.enabled ? 'READY_FOR_EXIT' : pass.timing.expectedReturn ? 'EXITED' : 'NO_RETURN_REQUIRED'; if (pass.recurring?.enabled) { pass.recurring.lastExitDate = schoolDate(pass.timing.actualExit); pass.recurring.exits.push({ date: pass.recurring.lastExitDate, exitedAt: pass.timing.actualExit, gate: req.body.gate, performedBy: req.user._id }); if (pass.busNumber) { pass.busDriverNoticeStatus = 'PENDING'; pass.busDriverWhatsAppStatus = 'PENDING'; } } } else { pass.timing.actualReturn = new Date(); pass.status = 'RETURNED'; }
     await pass.save({ session }); await event(req, pass, action === 'exit' ? 'EXIT' : 'RETURN', session); return pass;
   });
-  const parentNotice=await notifyPass(pass,action==='exit'?'STUDENT_EXITED':'STUDENT_RETURNED');
-  if(action==='exit'){
-    const busDriverNotice=pass.busNumber?await sendBusDriverExitNotice(pass._id,req.body.gate):undefined;
-    return ok(res,{...pass.toObject(),parentWhatsAppStatus:parentNotice?.parentWhatsAppStatus||pass.parentWhatsAppStatus,busDriverNoticeStatus:busDriverNotice?.status||pass.busDriverNoticeStatus,busDriverWhatsAppStatus:busDriverNotice?.whatsappStatus||pass.busDriverWhatsAppStatus,busDriverNotice});
+  const parentNotice = await notifyPass(pass, action === 'exit' ? 'STUDENT_EXITED' : 'STUDENT_RETURNED');
+  if (action === 'exit') {
+    const busDriverNotice = pass.busNumber ? await sendBusDriverExitNotice(pass._id, req.body.gate) : undefined;
+    return ok(res, { ...pass.toObject(), parentWhatsAppStatus: parentNotice?.parentWhatsAppStatus || pass.parentWhatsAppStatus, busDriverNoticeStatus: busDriverNotice?.status || pass.busDriverNoticeStatus, busDriverWhatsAppStatus: busDriverNotice?.whatsappStatus || pass.busDriverWhatsAppStatus, busDriverNotice });
   }
   ok(res, pass);
 }));
-router.post('/:id/retry-parent-notice',requirePermission('gate.move'),validate(z.object({gate:text.max(60)}).strict()),enforceGate,wrap(async(req,res)=>{
+router.post('/:id/retry-parent-notice', requirePermission('gate.move'), validate(z.object({ gate: text.max(60) }).strict()), enforceGate, wrap(async (req, res) => {
   objectId.parse(req.params.id);
-  const settings=await SystemSetting.findOne({key:'school'});
-  assert((settings?.gates||['Main Gate']).includes(req.body.gate),400,'Select a configured school gate.');
-  const pass=await GatePass.findById(req.params.id);
-  assert(pass,404,'Gate pass not found.');
-  assert(['EXITED','NO_RETURN_REQUIRED'].includes(pass.status)||(pass.recurring?.enabled&&pass.recurring.lastExitDate===schoolDate(new Date())),409,'A parent exit notification is available only after a recorded exit.');
-  if(pass.parentWhatsAppStatus==='SENT')return ok(res,pass);
-  const parentNotice=await notifyPass(pass,'STUDENT_EXITED');
-  return ok(res,{...pass.toObject(),parentWhatsAppStatus:parentNotice?.parentWhatsAppStatus||pass.parentWhatsAppStatus});
+  const settings = await SystemSetting.findOne({ key: 'school' });
+  assert((settings?.gates || ['Main Gate']).includes(req.body.gate), 400, 'Select a configured school gate.');
+  const pass = await GatePass.findById(req.params.id);
+  assert(pass, 404, 'Gate pass not found.');
+  assert(['EXITED', 'NO_RETURN_REQUIRED'].includes(pass.status) || (pass.recurring?.enabled && pass.recurring.lastExitDate === schoolDate(new Date())), 409, 'A parent exit notification is available only after a recorded exit.');
+  if (pass.parentWhatsAppStatus === 'SENT') return ok(res, pass);
+  const parentNotice = await notifyPass(pass, 'STUDENT_EXITED');
+  return ok(res, { ...pass.toObject(), parentWhatsAppStatus: parentNotice?.parentWhatsAppStatus || pass.parentWhatsAppStatus });
 }));
 router.post('/:id/retry-parent-notice', requirePermission('gate.move'), validate(z.object({ gate: text.max(60) }).strict()), enforceGate, wrap(async (req, res) => {
   objectId.parse(req.params.id);

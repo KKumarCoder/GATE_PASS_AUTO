@@ -401,6 +401,62 @@ test('development OTP logs one usable code, keeps secrets out of responses and r
   assert.equal((await api('post', `/gatepasses/${pass._id}/exit`, guard).send({ gate: 'Main Gate' })).status, 200);
 });
 
+test('authorized staff can update a closed/lost parent mobile during pending OTP verification without losing today lock', async t => {
+  const { env } = await import('../config/env.js');
+  const saved = { node: env.node, mode: env.otpDeliveryMode };
+  t.after(() => { env.node = saved.node; env.otpDeliveryMode = saved.mode; });
+  env.node = 'development'; env.otpDeliveryMode = 'console';
+  const logger = t.mock.method(console, 'log', () => {});
+
+  const localStudent = await Student.create({
+    name: 'Parent Phone Update Student',
+    admissionNumber: 'MOB-UPD-001',
+    className: 'IX',
+    section: 'A',
+    primaryMobile: '+919876500001',
+    email: 'mobupdate@school.test',
+  });
+  const pass = await create(teacher, { ...input(), student: String(localStudent._id) });
+
+  // Issue initial OTP on the old (lost/closed) number.
+  const firstOtpRes = await api('post', `/gatepasses/${pass._id}/send-otp`).send({});
+  assert.equal(firstOtpRes.status, 200, JSON.stringify(firstOtpRes.body));
+  const oldOtp = logger.mock.calls[0].arguments[0].match(/OTP: (\d{6})/)[1];
+
+  // Teacher without students.manage cannot update the student's registered parent mobile.
+  const denied = await api('post', `/gatepasses/${pass._id}/update-parent-mobile`, teacher).send({ mobile: '9812345678' });
+  assert.equal(denied.status, 403);
+
+  // Admin with students.manage updates the mobile with a 10-digit Indian number right away.
+  const updated = await api('post', `/gatepasses/${pass._id}/update-parent-mobile`).send({ mobile: '9812345678' });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.data.changed, true);
+  assert.equal(updated.body.data.otpSent, true);
+  assert.equal(updated.body.data.pass.student.primaryMobile, '+919812345678');
+  assert.equal(updated.body.data.pass.guardian.mobile, '+919812345678');
+
+  // Calling again immediately with the SAME number does not bypass the 60s student cooldown.
+  const repeatSame = await api('post', `/gatepasses/${pass._id}/update-parent-mobile`).send({ mobile: '+919812345678' });
+  assert.equal(repeatSame.status, 200);
+  assert.equal(repeatSame.body.data.changed, false);
+  assert.equal(repeatSame.body.data.otpSent, false);
+
+  // Verify audit log and gate event recorded the mobile change, and the old OTP no longer works.
+  assert.ok(await AuditLog.exists({ action: 'STUDENT_PARENT_MOBILE_UPDATED', entityId: localStudent._id }));
+  assert.ok(await GateEvent.exists({ gatePassId: pass._id, eventType: 'PARENT_CONTACT_UPDATED' }));
+  assert.equal((await api('post', `/gatepasses/${pass._id}/verify-otp`).send({ otp: oldOtp })).status, 400);
+
+  // Verify the fresh OTP issued after changing mobile succeeds without resetting today's gate pass.
+  const newOtp = logger.mock.calls[1].arguments[0].match(/OTP: (\d{6})/)[1];
+  const verified = await api('post', `/gatepasses/${pass._id}/verify-otp`).send({ otp: newOtp });
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  assert.equal(verified.body.data.status, 'ADMIN_APPROVAL_PENDING');
+
+  // Once verified (no longer PARENT_VERIFICATION_PENDING), mobile updates on this endpoint are blocked.
+  const afterVerify = await api('post', `/gatepasses/${pass._id}/update-parent-mobile`).send({ mobile: '+919812345679' });
+  assert.equal(afterVerify.status, 409);
+});
+
 test('console delivery cannot log in production and an expired console OTP cannot verify', async t => {
   const { env, validateEnvironment } = await import('../config/env.js');
   const { sendOTP } = await import('../services/otp/otp.service.js');
