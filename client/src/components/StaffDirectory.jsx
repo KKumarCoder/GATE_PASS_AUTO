@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Search, Pencil, Trash2, Users, Plus, Bus, TicketPlus, TicketCheck, UserX, UserCheck } from 'lucide-react';
+import { Search, Pencil, Trash2, Users, TicketPlus, TicketCheck, UserX, UserCheck, RotateCcw } from 'lucide-react';
 import { api } from '../services/api';
-import { Table, Avatar, Badge, DataState, Empty, Modal, Field, PhotoUpload, Pager, act } from './UI';
+import { Table, Avatar, Badge, IconButton, DataState, Empty, Modal, Field, PhotoUpload, Pager, act } from './UI';
 
 export default function StaffDirectory({ query, onRequest, createOpen, setCreateOpen }) {
     const [search, setSearch] = useState(''), [role, setRole] = useState(''), [status, setStatus] = useState(''), [edit, setEdit] = useState(null), [remove, setRemove] = useState(null), [internalCreate, setInternalCreate] = useState(false), [busy, setBusy] = useState(false);
@@ -50,70 +50,61 @@ export default function StaffDirectory({ query, onRequest, createOpen, setCreate
                 <option value={20}>20 / page</option>
                 <option value={50}>50 / page</option>
             </select>
-            <button className="button secondary" onClick={() => { setSearch(''); setRole(''); setStatus(''); setPage(1); }}>Reset</button>
+            <button type="button" className="button secondary" title="Reset filters" onClick={() => { setSearch(''); setRole(''); setStatus(''); setPage(1); }}><RotateCcw size={15} /> Reset</button>
         </div>
         <DataState query={query}>
             {filtered.length ? (
                 <>
-                    <Table headers={['STAFF', 'ROLE / DESIGNATION', 'CONTACT', 'STATUS', 'ACTIONS']}>
-                        {paginated.map(s => <tr key={s._id}>
-                            <td><div className="person"><Avatar name={s.name} photo={s.photo} /><div><strong>{s.name}</strong><small>Staff ID: {s.employeeId}</small></div></div></td>
-                            <td>{s.staffRole || '—'}<small>{s.designation || '—'}</small></td>
-                            <td>{s.mobile || '—'}<small>{s.email || '—'}</small></td>
-                            <td><Badge value={s.active ? 'ACTIVE' : 'INACTIVE'} /></td>
-                            <td style={{ whiteSpace: 'nowrap', width: '1%' }}><div className="actions staff-row-actions" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-                                {s.active && onRequest && (s.hasPassToday ? (
-                                    <button
-                                        type="button"
-                                        className="icon-button action-btn-icon action-btn-create"
-                                        disabled
-                                        title="Only one gate pass per day is permitted (Pass generated today)"
-                                        aria-label={`Pass already generated today for ${s.name}`}
-                                    >
-                                        <TicketCheck size={17} />
-                                    </button>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        className="icon-button action-btn-icon action-btn-create"
-                                        onClick={() => onRequest(s)}
-                                        title="Create gate pass"
-                                        aria-label={`Create gate pass for ${s.name}`}
-                                    >
-                                        <TicketPlus size={17} />
-                                    </button>
-                                ))}
-                                <button
-                                    type="button"
-                                    className="icon-button action-btn-icon action-btn-edit"
-                                    onClick={() => setEdit(s)}
-                                    title="Edit / Photo"
-                                    aria-label={`Edit ${s.name}`}
-                                >
-                                    <Pencil size={16} />
-                                </button>
-                                <button
-                                    type="button"
-                                    className={`icon-button action-btn-icon ${s.active ? 'action-btn-deactivate' : 'action-btn-activate'}`}
-                                    disabled={busy}
-                                    onClick={() => toggleActive(s)}
-                                    title={s.active ? 'Deactivate' : 'Activate'}
-                                    aria-label={s.active ? `Deactivate ${s.name}` : `Activate ${s.name}`}
-                                >
-                                    {s.active ? <UserX size={17} /> : <UserCheck size={17} />}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="icon-button action-btn-icon action-btn-delete danger-text"
-                                    aria-label={`Delete ${s.name}`}
-                                    title="Delete"
-                                    onClick={() => setRemove(s)}
-                                >
-                                    <Trash2 size={16} />
-                                </button>
-                            </div></td>
-                        </tr>)}
-                    </Table>
+                    <div className="desktop-table-only">
+                        <Table headers={['STAFF', 'ROLE / DESIGNATION', 'CONTACT', 'STATUS', 'ACTIONS']}>
+                            {paginated.map(s => <tr key={s._id}>
+                                <td><div className="person"><Avatar name={s.name} photo={s.photo} /><div><strong>{s.name}</strong><small>Staff ID: {s.employeeId}</small></div></div></td>
+                                <td>{s.staffRole || '—'}<small>{s.designation || '—'}</small></td>
+                                <td>{s.mobile || '—'}<small>{s.email || '—'}</small></td>
+                                <td><Badge value={s.active ? 'ACTIVE' : 'INACTIVE'} /></td>
+                                <td style={{ whiteSpace: 'nowrap', width: '1%' }}><div className="actions staff-row-actions" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
+                                    {s.active && onRequest && (s.hasPassToday ? (
+                                        <IconButton icon={TicketCheck} label={`Pass already generated today for ${s.name}`} tooltip="Pass already generated today" tone="teal" disabled />
+                                    ) : (
+                                        <IconButton icon={TicketPlus} label={`Create gate pass for ${s.name}`} tooltip="Create gate pass" tone="blue" onClick={() => onRequest(s)} />
+                                    ))}
+                                    <IconButton icon={Pencil} size={16} label={`Edit ${s.name}`} tooltip="Edit / Photo" tone="purple" onClick={() => setEdit(s)} />
+                                    <IconButton icon={s.active ? UserX : UserCheck} label={s.active ? `Deactivate ${s.name}` : `Activate ${s.name}`} tooltip={s.active ? 'Deactivate' : 'Activate'} tone={s.active ? 'orange' : 'green'} disabled={busy} onClick={() => toggleActive(s)} />
+                                    <IconButton icon={Trash2} size={16} label={`Delete ${s.name}`} tooltip="Delete" tone="red" onClick={() => setRemove(s)} />
+                                </div></td>
+                            </tr>)}
+                        </Table>
+                    </div>
+                    <div className="mobile-card-list">
+                        {paginated.map(s => (
+                            <article className="mobile-data-card" key={s._id}>
+                                <div className="mobile-data-card-top">
+                                    <div className="person">
+                                        <Avatar name={s.name} photo={s.photo} />
+                                        <div>
+                                            <strong>{s.name}</strong>
+                                            <small>ID: {s.employeeId} · {s.designation || s.staffRole || 'Staff'}</small>
+                                        </div>
+                                    </div>
+                                    <Badge value={s.active ? 'ACTIVE' : 'INACTIVE'} />
+                                </div>
+                                <div className="mobile-data-card-meta">
+                                    <div><span>Mobile</span><strong>{s.mobile || '—'}</strong></div>
+                                    <div><span>Email</span><strong>{s.email || '—'}</strong></div>
+                                </div>
+                                <div className="mobile-data-card-actions">
+                                    {s.active && onRequest && (s.hasPassToday ? (
+                                        <IconButton icon={TicketCheck} label={`Pass already generated today for ${s.name}`} tooltip="Pass already generated today" tone="teal" disabled />
+                                    ) : (
+                                        <IconButton icon={TicketPlus} label={`Create gate pass for ${s.name}`} tooltip="Create gate pass" tone="blue" onClick={() => onRequest(s)} />
+                                    ))}
+                                    <IconButton icon={Pencil} size={16} label={`Edit ${s.name}`} tooltip="Edit / Photo" tone="purple" onClick={() => setEdit(s)} />
+                                    <IconButton icon={s.active ? UserX : UserCheck} label={s.active ? `Deactivate ${s.name}` : `Activate ${s.name}`} tooltip={s.active ? 'Deactivate' : 'Activate'} tone={s.active ? 'orange' : 'green'} disabled={busy} onClick={() => toggleActive(s)} />
+                                    <IconButton icon={Trash2} size={16} label={`Delete ${s.name}`} tooltip="Delete" tone="red" onClick={() => setRemove(s)} />
+                                </div>
+                            </article>
+                        ))}
+                    </div>
                     <Pager page={page} total={total} limit={limit} onChange={setPage} />
                 </>
             ) : <Empty title="No matching staff" description="Try another search or reset the filters." />}

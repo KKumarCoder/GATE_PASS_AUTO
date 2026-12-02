@@ -342,7 +342,7 @@ export function NewPass(){
             <div>
               <strong style={{fontSize:'15px'}}>{activePass.student?.name}</strong>
               <small>{activePass.student?.className}-{activePass.student?.section} · Admission No: {activePass.student?.admissionNumber}</small>
-              <div style={{display:'flex',gap:'15px',flexWrap:'wrap',marginTop:'6px',fontSize:'11px',color:'#68778d'}}>
+              <div style={{display:'flex',gap:'15px',flexWrap:'wrap',marginTop:'6px',fontSize:'11px',color:'var(--srps-muted)'}}>
                 <span><strong>Gate Pass:</strong> {activePass.gatePassNumber}</span>
                 <span><strong>Accompanying:</strong> {activePass.guardian?.name} ({activePass.guardian?.type})</span>
                 <span><strong>Exit Time:</strong> {time(activePass.timing?.requestedExit)}</span>
@@ -351,12 +351,12 @@ export function NewPass(){
           </div>
 
           {consoleOTP?(
-            <div className="note" role="status" style={{background:'#eef4ff',border:'1px solid #c9dcfe',color:'#1a4480',borderRadius:'8px'}}>
+            <div className="note" role="status">
               <strong>Development OTP Mode Active</strong>
               <p style={{margin:'4px 0 0'}}>The 6-digit verification code has been printed in the server terminal for local testing. Registered mobile: <strong>{activePass.student?.primaryMobile||'on record'}</strong></p>
             </div>
           ):(
-            <div className="note" role="status" style={{borderRadius:'8px'}}>
+            <div className="note" role="status">
               <Send size={15}/>
               <span>Verification OTP sent to parent’s registered mobile: <strong>{activePass.student?.primaryMobile||'on record'}</strong></span>
             </div>
@@ -375,9 +375,9 @@ export function NewPass(){
             }}
           />
 
-          <form onSubmit={handleVerifyOtp} style={{padding:'24px 16px',margin:'18px 0',border:'1px solid #dce4f0',borderRadius:'10px',textAlign:'center',background:'#fafcff'}}>
+          <form onSubmit={handleVerifyOtp} className="wizard-otp-card">
             <div style={{maxWidth:'380px',margin:'0 auto'}}>
-              <h3 style={{fontSize:'15px',marginBottom:'8px',color:'#172b4d'}}>Enter 6-Digit Parent Verification Code</h3>
+              <h3 style={{fontSize:'15px',marginBottom:'8px'}}>Enter 6-Digit Parent Verification Code</h3>
               <p className="muted" style={{fontSize:'12px',marginBottom:'18px'}}>Ask the parent for the OTP to confirm their permission for departure.</p>
 
               <div style={{marginBottom:'18px'}}>
@@ -391,19 +391,7 @@ export function NewPass(){
                   value={otp}
                   placeholder="• • • • • •"
                   onChange={e=>setOtp(e.target.value.replace(/\D/g,'').slice(0,6))}
-                  style={{
-                    fontSize:'28px',
-                    fontWeight:'700',
-                    textAlign:'center',
-                    letterSpacing:'12px',
-                    padding:'10px 14px',
-                    fontFamily:'monospace',
-                    borderRadius:'10px',
-                    border:'2px solid #3d68a2',
-                    boxShadow:'0 2px 8px rgba(35,78,140,0.08)',
-                    background:'#ffffff',
-                    color:'#152945'
-                  }}
+                  className="wizard-otp-input"
                 />
               </div>
 
@@ -450,17 +438,17 @@ export function NewPass(){
         </div>}
 
         {step===4&&activePass&&<div className="pass-flow-step">
-          {activePass.status==='ADMIN_APPROVAL_PENDING'&&<div className="approval-stage-card" style={{padding:'24px',border:'1px solid #dce5f2',borderRadius:'10px'}}>
-            <div style={{display:'flex',alignItems:'center',gap:'14px',marginBottom:'18px'}}>
-              <div style={{width:'44px',height:'44px',borderRadius:'50%',background:'#eaf5ef',color:'#2b825e',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+          {activePass.status==='ADMIN_APPROVAL_PENDING'&&<div className="wizard-stage-card">
+            <div style={{display:'flex',alignItems:'center',gap:'14px',marginBottom:'18px',flexWrap:'wrap'}}>
+              <span className="icon-tile green" style={{width:'44px',height:'44px',borderRadius:'50%'}}>
                 <CheckCircle2 size={24}/>
-              </div>
+              </span>
               <div>
-                <h2 style={{fontSize:'18px',color:'#183153'}}>Parent Consent Verified</h2>
+                <h2 style={{fontSize:'18px'}}>Parent Consent Verified</h2>
                 <p className="muted" style={{fontSize:'12px'}}>Gate Pass ID: {activePass.gatePassNumber} · Ready for Administrator Approval</p>
               </div>
               <div style={{marginLeft:'auto'}}>
-                <Badge status={activePass.status}/>
+                <Badge value={activePass.status}/>
               </div>
             </div>
 
@@ -469,15 +457,15 @@ export function NewPass(){
               <div>
                 <strong style={{fontSize:'15px'}}>{activePass.student?.name}</strong>
                 <small>{activePass.student?.className}-{activePass.student?.section} · Admission: {activePass.student?.admissionNumber}</small>
-                <p style={{margin:'4px 0 0',fontSize:'12px',color:'#57677d'}}><strong>Reason:</strong> {activePass.reason}</p>
-                <p style={{margin:'2px 0 0',fontSize:'11px',color:'#7a889b'}}><strong>Departure:</strong> {time(activePass.timing?.requestedExit)} | <strong>Accompanying:</strong> {activePass.guardian?.name} ({activePass.guardian?.type})</p>
+                <p style={{margin:'4px 0 0',fontSize:'12px',color:'var(--srps-ink-secondary)'}}><strong>Reason:</strong> {activePass.reason}</p>
+                <p style={{margin:'2px 0 0',fontSize:'11px',color:'var(--srps-muted)'}}><strong>Departure:</strong> {time(activePass.timing?.requestedExit)} | <strong>Accompanying:</strong> {activePass.guardian?.name} ({activePass.guardian?.type})</p>
               </div>
             </div>
 
             {admin?(
-              <div style={{background:'#f5f8fd',borderRadius:'10px',padding:'24px',border:'1px solid #d7e4f7',textAlign:'center'}}>
-                <ShieldCheck size={36} style={{color:'#2b5ea7',marginBottom:'8px'}}/>
-                <h3 style={{fontSize:'16px',color:'#162d4e',marginBottom:'6px'}}>Approve Departure & Generate Secure QR</h3>
+              <div className="wizard-otp-card" style={{margin:0}}>
+                <ShieldCheck size={36} style={{color:'var(--srps-blue)',marginBottom:'8px'}}/>
+                <h3 style={{fontSize:'16px',marginBottom:'6px'}}>Approve Departure & Generate Secure QR</h3>
                 <p className="muted" style={{fontSize:'12px',maxWidth:'480px',margin:'0 auto 18px'}}>
                   Parent authorization is recorded. Authorize this departure to generate the official encrypted QR code for gate exit scanning and enable printing.
                 </p>
@@ -486,7 +474,7 @@ export function NewPass(){
                   className="button primary"
                   disabled={approveBusy}
                   onClick={handleApprove}
-                  style={{minHeight:'48px',padding:'12px 30px',fontSize:'14px',fontWeight:'600',boxShadow:'0 4px 14px rgba(23,55,98,0.22)'}}
+                  style={{minHeight:'46px',padding:'12px 26px',fontSize:'14px'}}
                 >
                   {approveBusy&&<AppLoader inline label="Approving Gate Pass…"/>}
                   <Check size={20}/> Approve Gate Pass & Generate QR
@@ -501,51 +489,51 @@ export function NewPass(){
             )}
           </div>}
 
-          {activePass.status==='READY_FOR_EXIT'&&<div className="print-ready-stage" style={{padding:'24px',border:'1px solid #d5ebd8',borderRadius:'10px',background:'#ffffff'}}>
-            <div style={{display:'flex',alignItems:'center',gap:'14px',marginBottom:'20px',borderBottom:'1px solid #eef3f0',paddingBottom:'16px'}}>
-              <div style={{width:'46px',height:'46px',borderRadius:'50%',background:'#eaf6ef',color:'#238659',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+          {activePass.status==='READY_FOR_EXIT'&&<div className="wizard-stage-card">
+            <div style={{display:'flex',alignItems:'center',gap:'14px',marginBottom:'20px',borderBottom:'1px solid var(--srps-border)',paddingBottom:'16px',flexWrap:'wrap'}}>
+              <span className="icon-tile green" style={{width:'46px',height:'46px',borderRadius:'50%'}}>
                 <CheckCircle2 size={26}/>
-              </div>
+              </span>
               <div>
-                <h2 style={{fontSize:'19px',color:'#183827',margin:0}}>Gate Pass Approved & Ready for Exit</h2>
+                <h2 style={{fontSize:'19px',margin:0}}>Gate Pass Approved & Ready for Exit</h2>
                 <p className="muted" style={{fontSize:'12px',margin:'3px 0 0'}}>Official QR code is generated. You can now print the gate pass.</p>
               </div>
               <div style={{marginLeft:'auto'}}>
-                <Badge status="READY_FOR_EXIT"/>
+                <Badge value="READY_FOR_EXIT"/>
               </div>
             </div>
 
-            <div style={{display:'grid',gridTemplateColumns:qrData?'170px 1fr':'1fr',gap:'20px',alignItems:'center',background:'#f8fafc',padding:'18px',borderRadius:'10px',border:'1px solid #e4ecf4',marginBottom:'24px'}}>
+            <div className="wizard-summary-box" style={{gridTemplateColumns:qrData?'170px 1fr':'1fr'}}>
               {qrData?.image&&(
-                <div style={{textAlign:'center',background:'#ffffff',padding:'12px',borderRadius:'8px',border:'1px solid #dce4ee'}}>
+                <div style={{textAlign:'center',background:'#ffffff',padding:'12px',borderRadius:'12px',border:'1px solid var(--srps-border)'}}>
                   <img src={qrData.image} alt="Official Gate Pass QR" style={{width:'135px',height:'135px',display:'block',margin:'0 auto'}}/>
-                  <small style={{fontSize:'10px',color:'#6a7d97',display:'block',marginTop:'6px',fontWeight:'600'}}>OFFICIAL QR CODE</small>
+                  <small style={{fontSize:'10px',color:'#394c68',display:'block',marginTop:'6px',fontWeight:'600'}}>OFFICIAL QR CODE</small>
                 </div>
               )}
               <div>
                 <div style={{display:'flex',alignItems:'center',gap:'12px',marginBottom:'10px'}}>
                   <Avatar name={activePass.student?.name} photo={activePass.student?.photo}/>
                   <div>
-                    <strong style={{fontSize:'15px',color:'#172c47'}}>{activePass.student?.name}</strong>
-                    <small style={{display:'block',color:'#738398'}}>{activePass.student?.className}-{activePass.student?.section} · Admission: {activePass.student?.admissionNumber}</small>
+                    <strong style={{fontSize:'15px'}}>{activePass.student?.name}</strong>
+                    <small className="muted" style={{display:'block'}}>{activePass.student?.className}-{activePass.student?.section} · Admission: {activePass.student?.admissionNumber}</small>
                   </div>
                 </div>
-                <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))',gap:'10px',fontSize:'12px',marginTop:'10px'}}>
-                  <div style={{background:'#ffffff',padding:'8px 12px',borderRadius:'6px',border:'1px solid #eef2f6'}}>
-                    <span style={{color:'#8898aa',display:'block',fontSize:'10px'}}>GATE PASS ID</span>
-                    <strong style={{fontFamily:'monospace',fontSize:'13px',color:'#1c365b'}}>{activePass.gatePassNumber}</strong>
+                <div className="wizard-kv-grid">
+                  <div className="wizard-kv-item">
+                    <span>GATE PASS ID</span>
+                    <strong style={{fontFamily:'monospace'}}>{activePass.gatePassNumber}</strong>
                   </div>
-                  <div style={{background:'#ffffff',padding:'8px 12px',borderRadius:'6px',border:'1px solid #eef2f6'}}>
-                    <span style={{color:'#8898aa',display:'block',fontSize:'10px'}}>EXIT TIME</span>
-                    <strong style={{fontSize:'12px',color:'#1c365b'}}>{time(activePass.timing?.requestedExit)}</strong>
+                  <div className="wizard-kv-item">
+                    <span>EXIT TIME</span>
+                    <strong>{time(activePass.timing?.requestedExit)}</strong>
                   </div>
-                  <div style={{background:'#ffffff',padding:'8px 12px',borderRadius:'6px',border:'1px solid #eef2f6'}}>
-                    <span style={{color:'#8898aa',display:'block',fontSize:'10px'}}>ACCOMPANYING</span>
-                    <strong style={{fontSize:'12px',color:'#1c365b'}}>{activePass.guardian?.name} ({activePass.guardian?.type})</strong>
+                  <div className="wizard-kv-item">
+                    <span>ACCOMPANYING</span>
+                    <strong>{activePass.guardian?.name} ({activePass.guardian?.type})</strong>
                   </div>
-                  <div style={{background:'#ffffff',padding:'8px 12px',borderRadius:'6px',border:'1px solid #eef2f6'}}>
-                    <span style={{color:'#8898aa',display:'block',fontSize:'10px'}}>APPROVED BY</span>
-                    <strong style={{fontSize:'12px',color:'#1c365b'}}>{activePass.approval?.approvedBy?.name||user?.name||'Administrator'}</strong>
+                  <div className="wizard-kv-item">
+                    <span>APPROVED BY</span>
+                    <strong>{activePass.approval?.approvedBy?.name||user?.name||'Administrator'}</strong>
                   </div>
                 </div>
               </div>
@@ -556,17 +544,7 @@ export function NewPass(){
                 type="button"
                 className="button primary"
                 onClick={()=>navigate(`/gatepasses/${activePass._id}/print`)}
-                style={{
-                  minHeight:'46px',
-                  padding:'11px 24px',
-                  fontSize:'13px',
-                  fontWeight:'650',
-                  background:'#143c68',
-                  boxShadow:'0 3px 10px rgba(20,60,104,0.22)',
-                  display:'inline-flex',
-                  alignItems:'center',
-                  gap:'8px'
-                }}
+                style={{minHeight:'46px',padding:'11px 22px',fontSize:'13px'}}
               >
                 <Printer size={18}/> PRINT GATE PASS (58mm / A4)
               </button>

@@ -1,5 +1,6 @@
 import Users from './pages/Users';
 import Birthdays from './pages/Birthdays';
+import Profile from './pages/Profile';
 import {can, homeFor} from '../../shared/access.mjs';
 import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,6 +37,7 @@ import "./workspace.css";
 import "./soft-depth.css";
 import "./typography.css";
 import "./responsive.css";
+import "./design-tokens.css";
 const home = homeFor;
 function Protected({ permission, roles, children }) {
   const { user, loading } = useAuth(),
@@ -138,6 +140,7 @@ function App() {
                 }
               />
               <Route path="staff" element={<Protected permission="staff.view"><Staff /></Protected>} />
+              <Route path="profile" element={<Protected><Profile /></Protected>} />
               <Route path="no-access" element={<div className="card"><h1>No modules assigned</h1><p>Contact your administrator to enable access.</p></div>} />
               <Route
                 path="users"

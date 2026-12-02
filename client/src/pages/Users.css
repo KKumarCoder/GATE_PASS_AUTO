@@ -729,3 +729,159 @@
   border-color: #fde68a;
   color: #92400e;
 }
+
+/* ==========================================================================
+   Theme Tokens & Dark Mode Harmonization for Users & Access Hub
+   ========================================================================== */
+.app-shell .users-stat-card {
+  background: var(--srps-surface) !important;
+  border-color: var(--srps-border) !important;
+  box-shadow: var(--srps-shadow-card) !important;
+  backdrop-filter: none !important;
+}
+
+.app-shell .users-stat-label { color: var(--srps-muted); }
+.app-shell .users-stat-value { color: var(--srps-ink); }
+.app-shell .users-stat-sub { color: var(--srps-muted); }
+
+.app-shell .users-stat-icon.blue { background: var(--srps-blue-soft); color: var(--srps-blue-ink); }
+.app-shell .users-stat-icon.green { background: var(--srps-green-soft); color: var(--srps-green-ink); }
+.app-shell .users-stat-icon.purple { background: var(--srps-purple-soft); color: var(--srps-purple-ink); }
+.app-shell .users-stat-icon.amber { background: var(--srps-yellow-soft); color: var(--srps-yellow-ink); }
+
+.app-shell .users-controls {
+  background: var(--srps-surface) !important;
+  border-color: var(--srps-border) !important;
+  box-shadow: var(--srps-shadow-sm) !important;
+  backdrop-filter: none !important;
+}
+
+.app-shell .users-tab-btn { color: var(--srps-muted); }
+.app-shell .users-tab-btn:hover { background: var(--srps-surface-hover); color: var(--srps-ink); }
+.app-shell .users-tab-btn.active { background: var(--srps-blue); color: #ffffff; }
+
+.app-shell .user-name-title,
+.app-shell .user-modal-header-text strong,
+.app-shell .module-card-title-text h4,
+.app-shell .module-perm-title {
+  color: var(--srps-ink);
+}
+
+.app-shell .user-email-text,
+.app-shell .user-phone-text,
+.app-shell .gate-tag,
+.app-shell .user-modal-header-text small,
+.app-shell .module-card-title-text span,
+.app-shell .module-perm-desc {
+  color: var(--srps-muted);
+}
+
+.app-shell .emp-id-badge,
+.app-shell .access-pill {
+  background: var(--srps-surface-alt);
+  color: var(--srps-ink-secondary);
+  border-color: var(--srps-border);
+}
+
+.app-shell .presets-container,
+.app-shell .module-category-card,
+.app-shell .module-perm-item {
+  background: var(--srps-surface-alt);
+  border-color: var(--srps-border);
+}
+
+.app-shell .module-perm-item.checked {
+  background: var(--srps-blue-soft);
+  border-color: color-mix(in srgb, var(--srps-blue) 40%, transparent);
+}
+
+.app-shell .module-perm-item.checked .module-perm-title {
+  color: var(--srps-blue-ink);
+}
+
+.app-shell .user-modal-header-card {
+  background: var(--srps-blue-soft);
+  border-color: color-mix(in srgb, var(--srps-blue) 28%, transparent);
+}
+
+.app-shell .preset-chip-btn,
+.app-shell .module-toggle-all-btn {
+  background: var(--srps-surface);
+  border-color: var(--srps-border-strong);
+  color: var(--srps-ink-secondary);
+}
+
+.app-shell .user-status-dot {
+  border-color: var(--srps-surface);
+}
+
+.app-shell .you-pill {
+  background: var(--srps-blue-soft);
+  color: var(--srps-blue-ink);
+}
+
+.app-shell .access-full-control {
+  background: var(--srps-yellow-soft);
+  color: var(--srps-yellow-ink);
+  border-color: color-mix(in srgb, var(--srps-yellow) 35%, transparent);
+}
+
+.app-shell .access-custom-count {
+  background: var(--srps-purple-soft);
+  color: var(--srps-purple-ink);
+  border-color: color-mix(in srgb, var(--srps-purple) 30%, transparent);
+}
+
+html[data-theme="dark"] .user-action-btn {
+  background: var(--srps-surface-alt);
+  border-color: var(--srps-border);
+}
+
+html[data-theme="dark"] .user-action-btn.access-btn { background: var(--srps-purple-soft); color: var(--srps-purple-ink); }
+html[data-theme="dark"] .user-action-btn.password-btn { background: var(--srps-blue-soft); color: var(--srps-blue-ink); }
+html[data-theme="dark"] .user-action-btn.pin-btn { background: var(--srps-yellow-soft); color: var(--srps-yellow-ink); }
+html[data-theme="dark"] .user-action-btn.delete-btn { background: var(--srps-red-soft); color: var(--srps-red-ink); }
+
+html[data-theme="dark"] .modal-info-callout {
+  background: var(--srps-green-soft);
+  border-color: color-mix(in srgb, var(--srps-green) 35%, transparent);
+  color: var(--srps-green-ink);
+}
+
+html[data-theme="dark"] .modal-info-callout.warning {
+  background: var(--srps-yellow-soft);
+  border-color: color-mix(in srgb, var(--srps-yellow) 35%, transparent);
+  color: var(--srps-yellow-ink);
+}
+
+html[data-theme="dark"] .status-toggle-btn.active {
+  background: var(--srps-green-soft);
+  color: var(--srps-green-ink);
+  border-color: color-mix(in srgb, var(--srps-green) 35%, transparent);
+}
+
+html[data-theme="dark"] .status-toggle-btn.inactive {
+  background: var(--srps-surface-alt);
+  color: var(--srps-muted);
+  border-color: var(--srps-border);
+}
+
+@media (max-width: 767px) {
+  .users-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .users-search-box {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  .users-tabs {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 4px;
+  }
+  .users-tab-btn {
+    flex-shrink: 0;
+  }
+}

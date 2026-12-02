@@ -40,7 +40,36 @@ export function Brand() {
   );
 }
 export function Badge({ value }) {
-  return <span className={`badge badge-${value}`}>{pretty(value)}</span>;
+  return (
+    <span className={`badge badge-${value}`}>
+      <span className="badge-dot" aria-hidden="true" />
+      {pretty(value)}
+    </span>
+  );
+}
+export function IconButton({
+  icon: Icon,
+  label,
+  tooltip,
+  tone = "",
+  size = 17,
+  className = "",
+  type = "button",
+  ...props
+}) {
+  const hint = tooltip || label;
+  return (
+    <button
+      type={type}
+      className={`icon-button has-tooltip ${tone ? `tone-${tone}` : ""} ${className}`.trim()}
+      aria-label={label}
+      title={hint}
+      data-tooltip={hint}
+      {...props}
+    >
+      <Icon size={size} aria-hidden="true" />
+    </button>
+  );
 }
 export function Avatar({ name = "", photo, large = false }) {
   const [src, setSrc] = useState("");

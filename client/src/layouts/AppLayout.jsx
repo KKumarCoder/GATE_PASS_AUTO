@@ -1,56 +1,137 @@
-import { can, homeFor } from '../../../shared/access.mjs';
-import { useState } from 'react';
+import { can, homeFor, assignedGateFor } from '../../../shared/access.mjs';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
-  Cake, LayoutDashboard, Home, Users, Ticket, Plus, Clock, LogOut,
-  DoorOpen, UserRoundCheck, BriefcaseBusiness, ScrollText, ChartNoAxesCombined,
+  Cake, LayoutDashboard, Home, GraduationCap, Ticket, Plus, Clock, LogOut,
+  DoorOpen, UserRound, BriefcaseBusiness, ScrollText, ChartNoAxesCombined,
   Bell, Settings, ShieldCheck, Search, Menu, X, Sun, Moon, Monitor,
-  ScanLine, Bus, MoreHorizontal, PanelLeftClose, PanelLeftOpen
+  ScanLine, Bus, Ellipsis, PanelLeftClose, PanelLeftOpen, ChevronDown, UserCog
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../hooks/useData';
 import { useTheme } from '../hooks/useTheme';
 import { Brand, Avatar, pretty } from '../components/UI';
 
-const links = [
-  ['Dashboard', '/', LayoutDashboard, 'reports.view'],
-  ['Birthday Wishes', '/birthdays', Cake, null],
-  ['Students', '/students', Users, 'students.view'],
-  ['Gate passes', '/gatepasses', Ticket, 'passes.view'],
-  ['New gate pass', '/gatepasses/new', Plus, 'passes.create'],
-  ['Pending requests', '/pending', Clock, 'passes.pending'],
-  ['Students outside', '/outside', DoorOpen, 'reports.view'],
-  ['Visitors', '/visitors', UserRoundCheck, 'visitors.view'],
-  ['Staff movement', '/staff', BriefcaseBusiness, 'staff.view'],
-  ['Gate logs', '/logs', ScrollText, 'logs.view'],
-  ['Reports', '/reports', ChartNoAxesCombined, 'reports.view'],
-  ['Notifications', '/notifications', Bell, 'notifications.view'],
-  ['Users & access', '/users', ShieldCheck, 'users.manage'],
-  ['Settings', '/settings', Settings, 'settings.manage'],
-  ['Guard station', '/guard', ShieldCheck, 'gate.verify'],
-  ['Gate scanner', '/gate/scanner', ScanLine, 'gate.move'],
-  ['Bus staff directory', '/bus-staff', Bus, 'bus-staff.view'],
+const NAV_GROUPS = [
+  {
+    title: 'Overview',
+    items: [
+      ['Dashboard', '/', LayoutDashboard, 'reports.view', 'blue'],
+      ['Birthday Wishes', '/birthdays', Cake, null, 'yellow'],
+    ],
+  },
+  {
+    title: 'Campus Operations',
+    items: [
+      ['Gate passes', '/gatepasses', Ticket, 'passes.view', 'blue'],
+      ['New gate pass', '/gatepasses/new', Plus, 'passes.create', 'teal'],
+      ['Pending requests', '/pending', Clock, 'passes.pending', 'orange'],
+      ['Students outside', '/outside', DoorOpen, 'reports.view', 'red'],
+      ['Visitors', '/visitors', UserRound, 'visitors.view', 'pink'],
+      ['Staff movement', '/staff', BriefcaseBusiness, 'staff.view', 'green'],
+    ],
+  },
+  {
+    title: 'Directory & Gate',
+    items: [
+      ['Students', '/students', GraduationCap, 'students.view', 'blue'],
+      ['Guard station', '/guard', ShieldCheck, 'gate.verify', 'teal'],
+      ['Gate scanner', '/gate/scanner', ScanLine, 'gate.move', 'green'],
+      ['Bus staff', '/bus-staff', Bus, 'bus-staff.view', 'orange'],
+    ],
+  },
+  {
+    title: 'Administration',
+    items: [
+      ['Gate logs', '/logs', ScrollText, 'logs.view', 'teal'],
+      ['Reports', '/reports', ChartNoAxesCombined, 'reports.view', 'purple'],
+      ['Notifications', '/notifications', Bell, 'notifications.view', 'yellow'],
+      ['Users & access', '/users', ShieldCheck, 'users.manage', 'purple'],
+      ['Settings', '/settings', Settings, 'settings.manage', 'pink'],
+    ],
+  },
+];
+
+const ROUTE_BREADCRUMBS = [
+  ['/gatepasses/new', ['Campus Operations', 'New gate pass']],
+  ['/gatepasses/', ['Campus Operations', 'Gate pass details']],
+  ['/gatepasses', ['Campus Operations', 'Gate passes']],
+  ['/pending', ['Campus Operations', 'Pending requests']],
+  ['/outside', ['Campus Operations', 'Students outside']],
+  ['/visitors', ['Campus Operations', 'Visitor passes']],
+  ['/staff', ['Campus Operations', 'Staff movement']],
+  ['/students', ['Directory & Gate', 'Student directory']],
+  ['/guard', ['Directory & Gate', 'Guard station']],
+  ['/gate/verify/', ['Directory & Gate', 'Pass verification']],
+  ['/bus-staff', ['Directory & Gate', 'Bus staff directory']],
+  ['/birthdays', ['Overview', 'Birthday wishes']],
+  ['/logs', ['Administration', 'Gate & audit logs']],
+  ['/reports', ['Administration', 'Reports & exports']],
+  ['/notifications', ['Administration', 'Notifications']],
+  ['/users', ['Administration', 'Users & permissions']],
+  ['/settings', ['Administration', 'School settings']],
+  ['/search', ['Workspace', 'Global search']],
+  ['/profile', ['Account', 'Profile & preferences']],
+  ['/', ['Overview', 'Dashboard']],
 ];
 
 const THEME_LABELS = { light: 'Light', dark: 'Dark', system: 'System' };
+
+function resolveBreadcrumb(pathname) {
+  const match = ROUTE_BREADCRUMBS.find(([prefix]) =>
+    prefix === '/' ? pathname === '/' : pathname.startsWith(prefix)
+  );
+  return match ? match[1] : ['Workspace', 'Gate management'];
+}
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [tabletCollapsed, setTabletCollapsed] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [search, setSearch] = useState('');
   const { themeMode, resolvedTheme, setThemeMode, cycleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
+  const profileRef = useRef(null);
   const dashSummary = useData(can(user, 'reports.view') ? '/reports/dashboard' : null);
   const pendingCount = Number(dashSummary.data?.pending || 0);
 
-  const permittedLinks = links.filter((l) =>
-    l[1] === '/birthdays' ? ['ADMIN', 'SUPER_ADMIN'].includes(user.role) : can(user, l[3])
-  );
+  useEffect(() => {
+    setProfileOpen(false);
+    setOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!profileOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (profileRef.current && !profileRef.current.contains(e.target)) {
+        setProfileOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setProfileOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [profileOpen]);
+
+  const permittedGroups = NAV_GROUPS
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(([, url, , permission]) =>
+        url === '/birthdays' ? ['ADMIN', 'SUPER_ADMIN'].includes(user.role) : can(user, permission)
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const ThemeIcon = themeMode === 'system' ? Monitor : resolvedTheme === 'dark' ? Moon : Sun;
+  const [crumbSection, crumbTitle] = resolveBreadcrumb(location.pathname);
   const homePath = can(user, 'reports.view') ? '/' : homeFor(user);
   const gatePassPath = can(user, 'passes.view') ? '/gatepasses' : can(user, 'gate.verify') ? '/guard' : homePath;
   const quickCreatePath = can(user, 'passes.create')
@@ -80,31 +161,42 @@ export default function AppLayout() {
         <Link to={homePath} className="brand-link" onClick={() => setOpen(false)}>
           <Brand />
         </Link>
-        <button className="mobile-close icon-button" aria-label="Close navigation" onClick={() => setOpen(false)}>
-          <X />
+        <button
+          type="button"
+          className="mobile-close icon-button"
+          aria-label="Close navigation"
+          title="Close navigation"
+          onClick={() => setOpen(false)}
+        >
+          <X size={20} />
         </button>
 
         <div className="workspace-label">
           SMART GATE PASS <span>ERP</span>
         </div>
-        <div className="nav-label">WORKSPACE</div>
 
-        <nav aria-label="Workspace navigation">
-          {permittedLinks.map(([name, url, Icon]) => (
-            <NavLink
-              key={url}
-              to={url}
-              title={name}
-              end={url === '/' || url === '/gatepasses' || url === '/guard'}
-              onClick={() => setOpen(false)}
-            >
-              <Icon size={18} />
-              <span className="nav-text">{name}</span>
-              {name === 'New gate pass' && <span className="nav-plus">+</span>}
-              {url === '/pending' && pendingCount > 0 && (
-                <span className="nav-badge">{pendingCount > 99 ? '99+' : pendingCount}</span>
-              )}
-            </NavLink>
+        <nav className="sidebar-nav-scroll" aria-label="Workspace navigation">
+          {permittedGroups.map((group) => (
+            <div key={group.title}>
+              <div className="nav-group-label">{group.title}</div>
+              {group.items.map(([name, url, Icon, , tone]) => (
+                <NavLink
+                  key={url}
+                  to={url}
+                  title={name}
+                  end={url === '/' || url === '/gatepasses' || url === '/guard'}
+                  onClick={() => setOpen(false)}
+                >
+                  <span className={`icon-tile ${tone}`} style={{ width: '30px', height: '30px', borderRadius: '9px' }}>
+                    <Icon size={16} aria-hidden="true" />
+                  </span>
+                  <span className="nav-text">{name}</span>
+                  {url === '/pending' && pendingCount > 0 && (
+                    <span className="nav-badge">{pendingCount > 99 ? '99+' : pendingCount}</span>
+                  )}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
@@ -126,11 +218,17 @@ export default function AppLayout() {
 
         <div className="sidebar-bottom">
           <div className="safety-note">
-            <ShieldCheck size={24} />
+            <ShieldCheck size={20} />
             <strong>Every movement. Accounted for.</strong>
             <p>A safer campus starts at the gate.</p>
           </div>
-          <button className="logout" title="Sign out" onClick={() => logout().catch(() => {})}>
+          <button
+            type="button"
+            className="logout"
+            title="Sign out"
+            aria-label="Sign out"
+            onClick={() => logout().catch(() => {})}
+          >
             <LogOut size={17} /> <span>Sign out</span>
           </button>
           <span className="version">SRPS CAMPUS SUITE · 1.0</span>
@@ -143,9 +241,10 @@ export default function AppLayout() {
         <header className="topbar">
           <button
             type="button"
-            className="tablet-sidebar-toggle icon-button"
+            className="tablet-sidebar-toggle icon-button has-tooltip"
             aria-label={tabletCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={tabletCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            data-tooltip={tabletCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={() => setTabletCollapsed((c) => !c)}
           >
             {tabletCollapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
@@ -155,20 +254,23 @@ export default function AppLayout() {
             type="button"
             className="mobile-menu icon-button"
             aria-label="Open navigation"
+            title="Open menu"
             onClick={() => setOpen(true)}
           >
-            <Menu />
+            <Menu size={20} />
           </button>
 
           <Link to={homePath} className="mobile-topbar-brand">
             <Brand />
           </Link>
 
-          <div className="tablet-title">Smart Gate Pass</div>
+          <div className="tablet-title">{crumbTitle}</div>
 
-          <div className="breadcrumb">
-            Workspace <span>/</span> <strong>Gate management</strong>
-          </div>
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            <span>{crumbSection}</span>
+            <span>/</span>
+            <strong>{crumbTitle}</strong>
+          </nav>
 
           {can(user, 'students.view') && (
             <form
@@ -179,7 +281,7 @@ export default function AppLayout() {
                 navigate(`/search?q=${encodeURIComponent(search.trim())}`);
               }}
             >
-              <Search size={17} />
+              <Search size={16} aria-hidden="true" />
               <input
                 aria-label="Global search"
                 placeholder="Search students, passes, visitors…"
@@ -195,7 +297,8 @@ export default function AppLayout() {
               <button
                 type="button"
                 className="mobile-search-trigger icon-button"
-                aria-label="Search"
+                aria-label="Toggle search"
+                title="Search"
                 onClick={() => setMobileSearchOpen((v) => !v)}
               >
                 {mobileSearchOpen ? <X size={18} /> : <Search size={18} />}
@@ -204,33 +307,79 @@ export default function AppLayout() {
 
             <button
               type="button"
-              className="theme-toggle"
+              className="theme-toggle has-tooltip"
               onClick={cycleTheme}
               aria-label={`Theme: ${THEME_LABELS[themeMode]}. Click to switch`}
-              title={`Theme: ${THEME_LABELS[themeMode]} (click to switch Light / Dark / System)`}
+              title={`Theme: ${THEME_LABELS[themeMode]} (Light / Dark / System)`}
+              data-tooltip={`Theme: ${THEME_LABELS[themeMode]}`}
             >
-              <ThemeIcon size={17} />
+              <ThemeIcon size={16} aria-hidden="true" />
               <span>{THEME_LABELS[themeMode]}</span>
             </button>
 
-            <span className="campus-dot" />
-            <span className="campus-label">School workspace</span>
+            <span className="campus-dot" aria-hidden="true" />
+            <span className="campus-label">Live</span>
 
             {can(user, 'notifications.view') && (
-              <Link className="icon-button topbar-bell" to="/notifications" aria-label="Notifications">
-                <Bell size={19} />
+              <Link
+                className="icon-button topbar-bell has-tooltip tone-yellow"
+                to="/notifications"
+                aria-label={pendingCount > 0 ? `Notifications (${pendingCount} pending approvals)` : 'Notifications'}
+                title={pendingCount > 0 ? `Notifications (${pendingCount} pending approvals)` : 'Notifications'}
+                data-tooltip={pendingCount > 0 ? `${pendingCount} pending approvals` : 'Notifications'}
+              >
+                <Bell size={18} aria-hidden="true" />
                 {pendingCount > 0 && (
                   <span className="bell-badge">{pendingCount > 99 ? '99+' : pendingCount}</span>
                 )}
               </Link>
             )}
 
-            <div className="profile">
-              <Avatar name={user.name} />
-              <div>
-                <strong>{user.name}</strong>
-                <small>{pretty(user.role)}</small>
-              </div>
+            <div className="profile-menu-wrap" ref={profileRef}>
+              <button
+                type="button"
+                className="profile-trigger"
+                aria-expanded={profileOpen}
+                aria-haspopup="menu"
+                aria-label="Account menu"
+                title="Account menu"
+                onClick={() => setProfileOpen((v) => !v)}
+              >
+                <Avatar name={user.name} />
+                <div className="profile-trigger-text">
+                  <strong>{user.name}</strong>
+                  <small>{pretty(user.role)}</small>
+                </div>
+                <ChevronDown size={15} className="muted" aria-hidden="true" />
+              </button>
+
+              {profileOpen && (
+                <div className="profile-dropdown" role="menu">
+                  <div className="profile-dropdown-head">
+                    <strong>{user.name}</strong>
+                    <small>{pretty(user.role)}{assignedGateFor(user) ? ` · ${assignedGateFor(user)}` : ''}</small>
+                  </div>
+                  <Link className="profile-dropdown-item" role="menuitem" to="/profile" onClick={() => setProfileOpen(false)}>
+                    <UserCog size={16} /> My profile & permissions
+                  </Link>
+                  <button
+                    type="button"
+                    className="profile-dropdown-item"
+                    role="menuitem"
+                    onClick={cycleTheme}
+                  >
+                    <ThemeIcon size={16} /> Theme: {THEME_LABELS[themeMode]}
+                  </button>
+                  <button
+                    type="button"
+                    className="profile-dropdown-item danger-item"
+                    role="menuitem"
+                    onClick={() => logout().catch(() => {})}
+                  >
+                    <LogOut size={16} /> Sign out
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
@@ -245,7 +394,7 @@ export default function AppLayout() {
               navigate(`/search?q=${encodeURIComponent(search.trim())}`);
             }}
           >
-            <Search size={17} />
+            <Search size={17} aria-hidden="true" />
             <input
               autoFocus
               aria-label="Search students, passes, visitors"
@@ -286,6 +435,7 @@ export default function AppLayout() {
           to={quickCreatePath}
           className={`bottom-nav-fab ${location.pathname === quickCreatePath ? 'active' : ''}`}
           aria-label="Quick create gate pass"
+          title="Quick create gate pass"
         >
           <span className="fab-circle">
             <Plus size={24} strokeWidth={2.5} />
@@ -293,7 +443,7 @@ export default function AppLayout() {
         </Link>
 
         <NavLink to={studentsPath} className="bottom-nav-item">
-          <Users size={20} />
+          <GraduationCap size={20} />
           <span>{can(user, 'students.view') ? 'Students' : 'Campus'}</span>
         </NavLink>
 
@@ -302,8 +452,9 @@ export default function AppLayout() {
           className={`bottom-nav-item ${open ? 'active' : ''}`}
           onClick={() => setOpen(true)}
           aria-label="More navigation options"
+          title="More modules"
         >
-          <MoreHorizontal size={20} />
+          <Ellipsis size={20} />
           <span>More</span>
         </button>
       </nav>

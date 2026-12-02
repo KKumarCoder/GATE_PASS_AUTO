@@ -33,6 +33,9 @@ export function useTheme() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', resolvedTheme);
     document.documentElement.setAttribute('data-theme-mode', themeMode);
+    document.documentElement.style.colorScheme = resolvedTheme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolvedTheme === 'dark' ? '#0C1425' : '#F4F7FB');
   }, [resolvedTheme, themeMode]);
 
   const setThemeMode = (mode) => {

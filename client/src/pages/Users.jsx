@@ -145,7 +145,7 @@ function PinForm({ account, onSaved }) {
         <Info size={18} />
         <div>
           <strong>Guard Scanner PIN</strong>
-          <p style={{ margin: '4px 0 0', fontSize: '11px', color: '#166534' }}>
+          <p style={{ margin: '4px 0 0', fontSize: '11px' }}>
             Setting a 6-digit PIN configures this security guard for quick Gate Scanner tablet login.
             Existing active sessions will be signed out immediately.
           </p>
@@ -878,143 +878,251 @@ export default function Users() {
         </div>
       </div>
 
-      {/* Main Staff Users Table */}
+      {/* Main Staff Users Table & Mobile Cards */}
       <section className="card table-card">
         <DataState query={query}>
           {filteredItems.length ? (
-            <Table headers={['STAFF MEMBER', 'EMPLOYEE ID', 'ROLE & GATE', 'MODULE PERMISSIONS', 'STATUS', 'ACTIONS']}>
-              {filteredItems.map(u => {
-                const isCurrent = u._id === user._id;
-                const userPermissions = permissionsFor(u);
-                const hasFullControl = isAdmin(u) && (!u.permissions || u.permissions.length === 0 || u.permissions.length === permissionKeys.length);
+            <>
+              <div className="desktop-table-only">
+                <Table headers={['STAFF MEMBER', 'EMPLOYEE ID', 'ROLE & GATE', 'MODULE PERMISSIONS', 'STATUS', 'ACTIONS']}>
+                  {filteredItems.map(u => {
+                    const isCurrent = u._id === user._id;
+                    const userPermissions = permissionsFor(u);
+                    const hasFullControl = isAdmin(u) && (!u.permissions || u.permissions.length === 0 || u.permissions.length === permissionKeys.length);
 
-                return (
-                  <tr key={u._id}>
-                    <td>
-                      <div className="user-info-cell">
-                        <div className="user-avatar-wrap">
-                          <Avatar name={u.name} />
-                          <span className={`user-status-dot ${u.active ? 'active' : 'inactive'}`} />
-                        </div>
-                        <div className="user-text-details">
-                          <span className="user-name-title">
-                            {u.name}
-                            {isCurrent && <span className="you-pill">You</span>}
-                          </span>
-                          <span className="user-email-text">{u.email}</span>
-                          {u.mobile && <span className="user-phone-text">📱 {u.mobile}</span>}
-                        </div>
-                      </div>
-                    </td>
-
-                    <td>
-                      <span className="emp-id-badge">{u.employeeId}</span>
-                    </td>
-
-                    <td>
-                      <Badge value={u.role} />
-                      <div className="gate-tag">
-                        <DoorOpen size={12} />
-                        <span>{assignedGateFor(u) || 'All Gates'}</span>
-                      </div>
-                    </td>
-
-                    <td>
-                      {hasFullControl ? (
-                        <span className="access-summary-badge access-full-control">
-                          <Sparkles size={13} />
-                          Full Control (All Modules)
-                        </span>
-                      ) : (
-                        <div>
-                          <span className="access-summary-badge access-custom-count">
-                            <ShieldCheck size={13} />
-                            {userPermissions.length} Active Permissions
-                          </span>
-                          <div className="access-module-pills">
-                            {MODULE_CATEGORIES.filter(cat => cat.keys.some(k => userPermissions.includes(k))).map(cat => (
-                              <span key={cat.id} className="access-pill">
-                                {cat.title}
+                    return (
+                      <tr key={u._id}>
+                        <td>
+                          <div className="user-info-cell">
+                            <div className="user-avatar-wrap">
+                              <Avatar name={u.name} />
+                              <span className={`user-status-dot ${u.active ? 'active' : 'inactive'}`} />
+                            </div>
+                            <div className="user-text-details">
+                              <span className="user-name-title">
+                                {u.name}
+                                {isCurrent && <span className="you-pill">You</span>}
                               </span>
-                            ))}
+                              <span className="user-email-text">{u.email}</span>
+                              {u.mobile && <span className="user-phone-text">📱 {u.mobile}</span>}
+                            </div>
+                          </div>
+                        </td>
+
+                        <td>
+                          <span className="emp-id-badge">{u.employeeId}</span>
+                        </td>
+
+                        <td>
+                          <Badge value={u.role} />
+                          <div className="gate-tag">
+                            <DoorOpen size={12} />
+                            <span>{assignedGateFor(u) || 'All Gates'}</span>
+                          </div>
+                        </td>
+
+                        <td>
+                          {hasFullControl ? (
+                            <span className="access-summary-badge access-full-control">
+                              <Sparkles size={13} />
+                              Full Control (All Modules)
+                            </span>
+                          ) : (
+                            <div>
+                              <span className="access-summary-badge access-custom-count">
+                                <ShieldCheck size={13} />
+                                {userPermissions.length} Active Permissions
+                              </span>
+                              <div className="access-module-pills">
+                                {MODULE_CATEGORIES.filter(cat => cat.keys.some(k => userPermissions.includes(k))).map(cat => (
+                                  <span key={cat.id} className="access-pill">
+                                    {cat.title}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+
+                        <td>
+                          {editable(u) ? (
+                            <button
+                              type="button"
+                              className={`status-toggle-btn ${u.active ? 'active' : 'inactive'}`}
+                              onClick={() => handleToggleStatus(u)}
+                              title={`Click to ${u.active ? 'deactivate' : 'activate'} account`}
+                            >
+                              {u.active ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+                              {u.active ? 'Active' : 'Disabled'}
+                            </button>
+                          ) : (
+                            <Badge value={u.active ? 'ACTIVE' : 'INACTIVE'} />
+                          )}
+                        </td>
+
+                        <td>
+                          <div className="users-action-btns">
+                            {editable(u) ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="user-action-btn access-btn has-tooltip"
+                                  onClick={() => setEditing(u)}
+                                  title="Configure module permissions & gate access"
+                                  data-tooltip="Edit access & permissions"
+                                  aria-label={`Configure access for ${u.name}`}
+                                >
+                                  <SlidersHorizontal size={16} />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="user-action-btn password-btn has-tooltip"
+                                  onClick={() => setPasswordTarget(u)}
+                                  title="Reset staff login password"
+                                  data-tooltip="Reset password"
+                                  aria-label={`Reset password for ${u.name}`}
+                                >
+                                  <KeyRound size={16} />
+                                </button>
+
+                                {u.role === 'SECURITY_GUARD' && (
+                                  <button
+                                    type="button"
+                                    className="user-action-btn pin-btn has-tooltip"
+                                    onClick={() => setPinTarget(u)}
+                                    title="Set 6-digit Gate Scanner PIN"
+                                    data-tooltip="Set Guard PIN"
+                                    aria-label={`Set PIN for ${u.name}`}
+                                  >
+                                    <Smartphone size={16} />
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  className="user-action-btn delete-btn has-tooltip"
+                                  onClick={() => setDeleteTarget(u)}
+                                  title="Permanently delete staff account"
+                                  data-tooltip="Delete account"
+                                  aria-label={`Delete account for ${u.name}`}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </>
+                            ) : (
+                              <span style={{ fontSize: '11px', color: 'var(--srps-muted)', fontStyle: 'italic' }}>
+                                {isCurrent ? 'Your Account' : 'Protected'}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </Table>
+              </div>
+
+              <div className="mobile-card-list">
+                {filteredItems.map(u => {
+                  const isCurrent = u._id === user._id;
+                  const userPermissions = permissionsFor(u);
+                  const hasFullControl = isAdmin(u) && (!u.permissions || u.permissions.length === 0 || u.permissions.length === permissionKeys.length);
+
+                  return (
+                    <article className="mobile-data-card" key={u._id}>
+                      <div className="mobile-data-card-top">
+                        <div className="user-info-cell">
+                          <div className="user-avatar-wrap">
+                            <Avatar name={u.name} />
+                            <span className={`user-status-dot ${u.active ? 'active' : 'inactive'}`} />
+                          </div>
+                          <div className="user-text-details">
+                            <span className="user-name-title">
+                              {u.name}
+                              {isCurrent && <span className="you-pill">You</span>}
+                            </span>
+                            <span className="user-email-text">{u.email}</span>
                           </div>
                         </div>
-                      )}
-                    </td>
-
-                    <td>
-                      {editable(u) ? (
-                        <button
-                          type="button"
-                          className={`status-toggle-btn ${u.active ? 'active' : 'inactive'}`}
-                          onClick={() => handleToggleStatus(u)}
-                          title={`Click to ${u.active ? 'deactivate' : 'activate'} account`}
-                        >
-                          {u.active ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
-                          {u.active ? 'Active' : 'Disabled'}
-                        </button>
-                      ) : (
                         <Badge value={u.active ? 'ACTIVE' : 'INACTIVE'} />
-                      )}
-                    </td>
-
-                    <td>
-                      <div className="users-action-btns">
+                      </div>
+                      <div className="mobile-data-card-meta">
+                        <div>
+                          <span>Role & Gate</span>
+                          <strong>{pretty(u.role)} · {assignedGateFor(u) || 'All Gates'}</strong>
+                        </div>
+                        <div>
+                          <span>Employee ID</span>
+                          <strong className="mono">{u.employeeId}</strong>
+                        </div>
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <span>Permissions</span>
+                          <strong>{hasFullControl ? 'Full Control (All Modules)' : `${userPermissions.length} Active Permissions`}</strong>
+                        </div>
+                      </div>
+                      <div className="mobile-data-card-actions">
                         {editable(u) ? (
                           <>
                             <button
                               type="button"
+                              className={`status-toggle-btn ${u.active ? 'active' : 'inactive'}`}
+                              onClick={() => handleToggleStatus(u)}
+                              style={{ marginRight: 'auto' }}
+                            >
+                              {u.active ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+                              {u.active ? 'Active' : 'Disabled'}
+                            </button>
+                            <button
+                              type="button"
                               className="user-action-btn access-btn"
                               onClick={() => setEditing(u)}
-                              title="Configure module permissions & gate access"
-                              aria-label="Configure access"
+                              title="Configure access"
+                              aria-label={`Configure access for ${u.name}`}
                             >
                               <SlidersHorizontal size={16} />
                             </button>
-
                             <button
                               type="button"
                               className="user-action-btn password-btn"
                               onClick={() => setPasswordTarget(u)}
-                              title="Reset staff login password"
-                              aria-label="Reset password"
+                              title="Reset password"
+                              aria-label={`Reset password for ${u.name}`}
                             >
                               <KeyRound size={16} />
                             </button>
-
                             {u.role === 'SECURITY_GUARD' && (
                               <button
                                 type="button"
                                 className="user-action-btn pin-btn"
                                 onClick={() => setPinTarget(u)}
-                                title="Set 6-digit Gate Scanner PIN"
-                                aria-label="Set PIN"
+                                title="Set Guard PIN"
+                                aria-label={`Set PIN for ${u.name}`}
                               >
                                 <Smartphone size={16} />
                               </button>
                             )}
-
                             <button
                               type="button"
                               className="user-action-btn delete-btn"
                               onClick={() => setDeleteTarget(u)}
-                              title="Permanently delete staff account"
-                              aria-label="Delete account"
+                              title="Delete account"
+                              aria-label={`Delete account for ${u.name}`}
                             >
                               <Trash2 size={16} />
                             </button>
                           </>
                         ) : (
-                          <span style={{ fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>
+                          <span style={{ fontSize: '11px', color: 'var(--srps-muted)', fontStyle: 'italic' }}>
                             {isCurrent ? 'Your Account' : 'Protected'}
                           </span>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </Table>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
           ) : (
             <Empty
               title={search ? 'No matching staff found' : 'No staff accounts'}
