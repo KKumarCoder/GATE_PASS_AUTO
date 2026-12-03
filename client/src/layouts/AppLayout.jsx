@@ -161,15 +161,6 @@ export default function AppLayout() {
         <Link to={homePath} className="brand-link" onClick={() => setOpen(false)}>
           <Brand />
         </Link>
-        <button
-          type="button"
-          className="mobile-close icon-button"
-          aria-label="Close navigation"
-          title="Close navigation"
-          onClick={() => setOpen(false)}
-        >
-          <X size={20} />
-        </button>
 
         <div className="workspace-label">
           SMART GATE PASS <span>ERP</span>

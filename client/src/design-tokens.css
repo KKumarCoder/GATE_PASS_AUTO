@@ -287,6 +287,27 @@
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
   }
 
+  /* Keep responsive navigation controls hidden on desktop even when combined with .icon-button */
+  .mobile-menu.icon-button,
+  .mobile-close.icon-button,
+  .mobile-search-trigger.icon-button,
+  .tablet-sidebar-toggle.icon-button {
+    display: none;
+  }
+
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .tablet-sidebar-toggle.icon-button {
+      display: inline-flex;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .mobile-menu.icon-button,
+    .mobile-search-trigger.icon-button {
+      display: inline-flex;
+    }
+  }
+
   .icon-button:hover:not(:disabled) {
     background: var(--srps-surface-hover) !important;
     border-color: var(--srps-border);
