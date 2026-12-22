@@ -347,6 +347,62 @@ test('images are re-encoded and stored behind authentication',async()=>{
  const fs=await import('node:fs/promises');const {uploadDir}=await import('../routes/management.js');await fs.unlink(`${uploadDir}/${r.body.data.url.split('/').pop()}`);
 });
 
+test('bulk student photo matching and batched uploads match admission numbers, enforce permissions, and respect overwrite flag', async t => {
+  const { default: sharp } = await import('sharp');
+  const fs = await import('node:fs/promises');
+  const { uploadDir } = await import('../routes/management.js');
+  const createdFiles = [];
+  t.after(async () => {
+    for (const file of createdFiles) {
+      await fs.unlink(`${uploadDir}/${file}`).catch(() => {});
+    }
+  });
+
+  const s1 = await Student.create({ name: 'Photo Student One', admissionNumber: 'BULK-101', className: 'X', section: 'MARS', primaryMobile: '+919876511101' });
+  const s2 = await Student.create({ name: 'Photo Student Two', admissionNumber: 'BULK-102', className: 'X', section: 'VENUS', primaryMobile: '+919876511102' });
+
+  // Teacher without students.manage is denied.
+  assert.equal((await api('post', '/students/match-admission-numbers', teacher).send({ admissionNumbers: ['BULK-101'] })).status, 403);
+  const validPng = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#2875e8' } }).png().toBuffer();
+  const validJpg = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#19a66a' } }).jpeg().toBuffer();
+  assert.equal((await api('post', '/students/bulk-photos', teacher).attach('files', validPng, 'BULK-101.png')).status, 403);
+
+  // Match admission numbers (including case-insensitive lookup + unmatched filename).
+  const matchRes = await api('post', '/students/match-admission-numbers').send({ admissionNumbers: ['BULK-101', 'bulk-102', 'MISSING-999'] });
+  assert.equal(matchRes.status, 200, JSON.stringify(matchRes.body));
+  assert.equal(matchRes.body.data.matched.length, 2);
+  assert.deepEqual(matchRes.body.data.unmatched, ['MISSING-999']);
+
+  // Batch upload: s1 gets PNG->JPG, s2 gets invalid image (failed), UNKNOWN gets skipped.
+  const batch1 = await api('post', '/students/bulk-photos')
+    .field('admissions', JSON.stringify(['BULK-101', 'bulk-102', 'MISSING-999']))
+    .attach('files', validPng, 'BULK-101.png')
+    .attach('files', Buffer.from('not-an-image'), 'bulk-102.jpg')
+    .attach('files', validJpg, 'MISSING-999.jpg');
+  assert.equal(batch1.status, 200, JSON.stringify(batch1.body));
+  assert.equal(batch1.body.data.updated.length, 1);
+  assert.equal(batch1.body.data.failed.length, 1);
+  assert.equal(batch1.body.data.skipped.length, 1);
+  createdFiles.push(batch1.body.data.updated[0].url.split('/').pop());
+
+  const reloaded1 = await Student.findById(s1._id);
+  assert.equal(reloaded1.photo, batch1.body.data.updated[0].url);
+  assert.ok(await AuditLog.exists({ action: 'STUDENT_PHOTOS_BULK_UPDATED' }));
+
+  // With overwrite=false, s1 (already has photo) is skipped while s2 (missing photo) is updated.
+  const batch2 = await api('post', '/students/bulk-photos')
+    .field('admissions', JSON.stringify(['BULK-101', 'BULK-102']))
+    .field('overwrite', 'false')
+    .attach('files', validJpg, 'BULK-101.jpg')
+    .attach('files', validJpg, 'BULK-102.jpg');
+  assert.equal(batch2.status, 200, JSON.stringify(batch2.body));
+  assert.equal(batch2.body.data.updated.length, 1);
+  assert.equal(batch2.body.data.updated[0].admissionNumber, 'BULK-102');
+  assert.equal(batch2.body.data.skipped.length, 1);
+  createdFiles.push(batch2.body.data.updated[0].url.split('/').pop());
+  assert.equal((await Student.findById(s2._id)).photo, batch2.body.data.updated[0].url);
+});
+
 test('development OTP logs one usable code, keeps secrets out of responses and records, and preserves cooldown and replay protection', async t => {
   const { env } = await import('../config/env.js');
   const saved = { node: env.node, mode: env.otpDeliveryMode };

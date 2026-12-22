@@ -2,11 +2,12 @@ import { can } from '../../../shared/access.mjs';
 import AppLoader from '../components/AppLoader';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Plus, Search, Upload, Eye, Pencil, Trash2, UserX, UserCheck, TicketPlus } from 'lucide-react';
+import { Plus, Search, Upload, Eye, Pencil, Trash2, UserX, UserCheck, TicketPlus, Images } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData, useDebounce } from '../hooks/useData';
 import { api, post, message } from '../services/api';
+import BulkPhotoUploadModal from '../components/BulkPhotoUploadModal';
 import { PageTitle, Table, Avatar, Badge, IconButton, Empty, DataState, Modal, Field, Pager, act, PhotoUpload } from '../components/UI';
 
 const classOptions = [...Array.from({ length: 3 }, (_, i) => [`BALVATIKA ${i + 1}`, `Balvatika ${i + 1}`]), ...Array.from({ length: 12 }, (_, i) => [String(i + 1), `Class ${i + 1}`])];
@@ -103,6 +104,7 @@ export default function Students() {
   const [selected, setSelected] = useState([]);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
+  const [bulkPhotosOpen, setBulkPhotosOpen] = useState(false);
   const q = useDebounce(search);
   const query = useData(
     `/students?q=${encodeURIComponent(q.trim())}&className=${encodeURIComponent(className)}&section=${encodeURIComponent(section)}&status=${status}&page=${page}`,
@@ -188,6 +190,9 @@ export default function Students() {
                 }}
               />
             </label>
+            <button type="button" className="button secondary" onClick={() => setBulkPhotosOpen(true)}>
+              <Images size={16} /> Bulk Upload Photos
+            </button>
             <button className="button primary" onClick={() => setEdit({})}>
               <Plus size={16} /> Add student
             </button>
@@ -515,6 +520,13 @@ export default function Students() {
             </button>
           </div>
         </Modal>
+      )}
+
+      {bulkPhotosOpen && (
+        <BulkPhotoUploadModal
+          onClose={() => setBulkPhotosOpen(false)}
+          onComplete={() => query.reload()}
+        />
       )}
     </>
   );

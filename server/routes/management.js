@@ -24,10 +24,11 @@ import { assignQR, qrImage } from '../services/qr/qr.service.js';
 import { guardPinLookup } from '../utils/guard-pin.js';
 const router=Router();router.use(authenticate);
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1}});
+const bulkPhotoUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:15}});
 async function validateWorkbookArchive(buffer){await new Promise((resolve,reject)=>yauzl.fromBuffer(buffer,{lazyEntries:true},(err,zip)=>{if(err)return reject(err);let total=0,count=0;zip.on('error',reject);zip.on('entry',entry=>{total+=entry.uncompressedSize;count++;if(total>25*1024*1024||count>1000){zip.close();return reject(new Error('Workbook archive is too large.'));}zip.readEntry();});zip.on('end',resolve);zip.readEntry();}));}
 export const uploadDir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../uploads');
-router.post('/uploads',requirePermission('students.manage','visitors.create','settings.manage','bus-staff.view'),upload.single('file'),wrap(async(req,res)=>{
-  assert(req.file,400,'Select an image.');const b=req.file.buffer;let ext;
+async function processAndStorePhoto(b){
+  let ext;
   if(b[0]===0xff&&b[1]===0xd8&&b[2]===0xff)ext='jpg';
   else if(b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))ext='png';
   else if(b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP')ext='webp';
@@ -36,17 +37,23 @@ router.post('/uploads',requirePermission('students.manage','visitors.create','se
   try{cleaned=await sharp(b,{limitInputPixels:16000000}).rotate().resize(1000,1000,{fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer();}
   catch{assert(false,400,'Image cannot be decoded or exceeds the pixel limit.');}
   if(isCloudinaryReady()){
-    try {
+    try{
       const cRes=await uploadToCloudinary(cleaned,{folder:'srps-gatepass/photos'});
-      await audit(req,'PHOTO_UPLOADED');
-      return ok(res,{url:cRes.secure_url},'Image uploaded.',201);
+      return {url:cRes.secure_url,storage:'cloudinary'};
     }catch(err){
-      console.warn('Cloudinary upload stream failed, using local storage fallback:', err?.message||err);
+      console.warn('Cloudinary upload stream failed, using local storage fallback:',err?.message||err);
     }
   }
-  await fs.mkdir(uploadDir,{recursive:true});const filename=`${crypto.randomUUID()}.jpg`;
-  await fs.writeFile(path.join(uploadDir,filename),cleaned,{flag:'wx'});await audit(req,'PHOTO_UPLOADED');
-  ok(res,{url:`/api/uploads/${filename}`},'Image uploaded.',201);
+  await fs.mkdir(uploadDir,{recursive:true});
+  const filename=`${crypto.randomUUID()}.jpg`;
+  await fs.writeFile(path.join(uploadDir,filename),cleaned,{flag:'wx'});
+  return {url:`/api/uploads/${filename}`,storage:'local'};
+}
+router.post('/uploads',requirePermission('students.manage','visitors.create','settings.manage','bus-staff.view'),upload.single('file'),wrap(async(req,res)=>{
+  assert(req.file,400,'Select an image.');
+  const stored=await processAndStorePhoto(req.file.buffer);
+  await audit(req,'PHOTO_UPLOADED');
+  ok(res,{url:stored.url},'Image uploaded.',201);
 }));
 router.get('/uploads/:file',wrap(async(req,res)=>{assert(/^[a-f0-9-]+\.(jpg|png|webp)$/.test(req.params.file),400,'Invalid file.');res.set('Cache-Control','private, max-age=300');res.sendFile(path.join(uploadDir,req.params.file));}));
 function studentTokenClause(re) {
@@ -260,6 +267,67 @@ router.post('/students/import',requirePermission('students.manage'),upload.singl
   else {assert(req.file.originalname.toLowerCase().endsWith('.csv'),400,'Select a CSV or Excel file.');try{rows=parse(req.file.buffer,{columns:true,skip_empty_lines:true,bom:true,trim:true,max_record_size:10000});}catch{assert(false,400,'Invalid CSV file. Check column counts and quoting.');}}
   assert(rows.length>0&&rows.length<=1000,400,'Import between 1 and 1,000 students.');const parsed=rows.map((row,i)=>{const normalized=normalizeStudentImportRow(row);const value=studentSchema.safeParse(normalized);assert(value.success,400,`Invalid row ${i+2}: ${value.error?.issues.map(x=>`${x.path.join('.')}: ${x.message}`).join('; ')}`);return value.data;});
   await transaction(async session=>{await Student.insertMany(parsed,{session});await audit(req,'STUDENTS_IMPORTED',undefined,{count:parsed.length},session);});ok(res,{count:parsed.length},'Students imported.',201);
+}));
+router.post('/students/match-admission-numbers',requirePermission('students.manage'),validate(z.object({admissionNumbers:z.array(z.string().trim().min(1).max(60)).min(1).max(5000)}).strict()),wrap(async(req,res)=>{
+  const students=await Student.find({}).select('_id admissionNumber name className section photo').lean();
+  const exactMap=new Map(),lowerMap=new Map();
+  for(const s of students){
+    const key=String(s.admissionNumber||'').trim();
+    if(!key)continue;
+    exactMap.set(key,s);
+    if(!lowerMap.has(key.toLowerCase()))lowerMap.set(key.toLowerCase(),s);
+  }
+  const matched=[],unmatched=[];
+  for(const raw of req.body.admissionNumbers){
+    const stem=String(raw||'').trim();
+    const hit=exactMap.get(stem)||lowerMap.get(stem.toLowerCase());
+    if(hit)matched.push({stem,_id:hit._id,admissionNumber:hit.admissionNumber,name:hit.name,className:hit.className,section:hit.section,hasPhoto:Boolean(hit.photo)});
+    else unmatched.push(stem);
+  }
+  ok(res,{matched,unmatched});
+}));
+router.post('/students/bulk-photos',requirePermission('students.manage'),bulkPhotoUpload.array('files',15),wrap(async(req,res)=>{
+  assert(Array.isArray(req.files)&&req.files.length>0,400,'Select at least one image file to upload.');
+  let stems=[];
+  if(req.body?.admissions){
+    try{const parsed=JSON.parse(req.body.admissions);if(Array.isArray(parsed))stems=parsed.map(v=>String(v||'').trim());}
+    catch{assert(false,400,'Invalid admissions metadata.');}
+  }
+  const overwrite=req.body?.overwrite!=='false';
+  const students=await Student.find({}).select('_id admissionNumber name photo').lean();
+  const exactMap=new Map(),lowerMap=new Map();
+  for(const s of students){
+    const key=String(s.admissionNumber||'').trim();
+    if(!key)continue;
+    exactMap.set(key,s);
+    if(!lowerMap.has(key.toLowerCase()))lowerMap.set(key.toLowerCase(),s);
+  }
+  const updated=[],skipped=[],failed=[];
+  const items=req.files.map((file,index)=>({
+    file,
+    stem:(stems[index]||path.parse(String(file.originalname||'')).name).trim(),
+  }));
+  let cursor=0;
+  async function worker(){
+    while(cursor<items.length){
+      const current=items[cursor++];
+      const student=exactMap.get(current.stem)||lowerMap.get(current.stem.toLowerCase());
+      if(!student){skipped.push({stem:current.stem,reason:'No student found with this admission number.'});continue;}
+      if(!overwrite&&student.photo){skipped.push({stem:current.stem,admissionNumber:student.admissionNumber,reason:'Student already has a photo.'});continue;}
+      try{
+        const stored=await processAndStorePhoto(current.file.buffer);
+        await Student.updateOne({_id:student._id},{$set:{photo:stored.url}});
+        updated.push({stem:current.stem,admissionNumber:student.admissionNumber,name:student.name,url:stored.url,storage:stored.storage});
+      }catch(err){
+        failed.push({stem:current.stem,admissionNumber:student.admissionNumber,error:err?.message||'Failed to process image.'});
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(4,items.length)},()=>worker()));
+  if(updated.length>0){
+    await audit(req,'STUDENT_PHOTOS_BULK_UPDATED',undefined,{updated:updated.length,skipped:skipped.length,failed:failed.length});
+  }
+  ok(res,{updated,skipped,failed},`Updated ${updated.length} student photo(s).`);
 }));
 router.get('/users',requirePermission('users.manage','staff.manage'),wrap(async(req,res)=>{
   const today=schoolDate();
