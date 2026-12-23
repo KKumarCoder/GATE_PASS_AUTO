@@ -1,5 +1,4 @@
-import PendingStaffPasses from '../components/PendingStaffPasses';
-import StaffPassForm from '../components/StaffPassForm';
+import StaffPassWizard from '../components/StaffPassWizard';
 import VisitorPassPrint from '../components/VisitorPassPrint';
 import {can} from '../../../shared/access.mjs';
 import AppLoader from '../components/AppLoader';
@@ -54,8 +53,7 @@ export function Passes({pending=false,outside=false}){
   function resetPage(action){setPage(1);action();}
   const statusOptions=passType==='STAFF'?staffStatuses:passType==='STUDENT'?passStatuses:[...new Set([...passStatuses,...staffStatuses])];
   return <>
-    {pending&&can(user,'staff.approve')&&<PendingStaffPasses/>}
-    <PageTitle title={outside?'Students outside campus':pending?'Pending requests':'Gate passes'} description={outside?'Track departures and expected returns. Overdue students need your attention.':'Every request, approval and movement in one place.'}>
+    <PageTitle title={outside?'Students outside campus':pending?'Pending requests':'Gate passes'} description={outside?'Track departures and expected returns. Overdue students need your attention.':pending?'Student gate pass requests awaiting parent verification or approval.':'Every request, approval and movement in one place.'}>
       <div style={{display:'flex',gap:'10px',alignItems:'center'}}>
         {can(user,'staff.request')&&<Link className="button secondary" to="/staff"><BriefcaseBusiness size={17}/> Staff movement</Link>}
         {can(user,'passes.create')&&<Link className="button primary" to="/gatepasses/new"><Plus size={17}/> New student pass</Link>}
@@ -339,13 +337,7 @@ export function NewPass(){
     </div>
 
     {entityMode==='STAFF'?(
-      <section className="card">
-        <div className="section-head">
-          <div><h2>Create Staff Gate Pass</h2><p>Select a staff member from the existing directory and submit their exit request.</p></div>
-          <Link className="button secondary small" to="/staff">Open Staff Movement</Link>
-        </div>
-        <StaffPassForm onCreated={()=>navigate('/staff')}/>
-      </section>
+      <StaffPassWizard/>
     ):<>
     <div className="steps">{stepsList.map((label,i)=><div className={step>=i+1?'active':''} key={label}><span>{step>i+1?<Check size={15}/>:i+1}</span>{label}</div>)}</div>
     <div className="form-layout">

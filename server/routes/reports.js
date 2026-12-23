@@ -37,7 +37,7 @@ router.get('/dashboard',wrap(async(req,res)=>{
     totalGenerated:totalStudentPasses+totalStaffPasses,
     outside,
     returned:status.RETURNED||0,
-    pending:studentPending+staffPending,
+    pending:studentPending,
     studentPending,
     approved:(status.READY_FOR_EXIT||0)+(status.EXITED||0)+(status.RETURNED||0)+(status.NO_RETURN_REQUIRED||0),
     rejected:status.REJECTED||0,

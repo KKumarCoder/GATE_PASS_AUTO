@@ -426,7 +426,7 @@ router.get('/guard/summary', requirePermission('gate.verify'), wrap(async (req, 
     totalToday: studentToday + staffToday,
     studentToday,
     staffToday,
-    pending: studentPending + staffPending,
+    pending: studentPending,
     exitsCompleted: studentExitsToday + staffExitsToday,
     recentScans: merged,
   });

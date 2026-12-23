@@ -305,9 +305,8 @@ test('visitor and staff transitions reject replay and unauthorized approval',asy
  assert.equal((await api('post',`/visitors/${id}/check-in`,guard).send({gate:'Main Gate'})).status,200);
  assert.equal((await api('post',`/visitors/${id}/check-in`,guard).send({gate:'Main Gate'})).status,409);
  assert.equal((await api('post',`/visitors/${id}/check-out`,guard).send({gate:'Main Gate'})).status,200);
- const staff=await verifiedStaffApi('post','/staff-passes',teacher).send({staff:String(teacher._id),department:'Academics',reason:'School work',expectedReturn:new Date(Date.now()+60000).toISOString()});assert.equal(staff.status,201);const sid=staff.body.data._id;
- assert.equal((await api('post',`/staff-passes/${sid}/approve`,teacher).send({})).status,403);
- for(const action of ['approve','exit','return'])assert.equal((await api('post',`/staff-passes/${sid}/${action}`,action==='approve'?admin:guard).send({gate:'Main Gate'})).status,200);
+ const staff=await verifiedStaffApi('post','/staff-passes',teacher).send({staff:String(teacher._id),department:'Academics',reason:'School work',expectedReturn:new Date(Date.now()+60000).toISOString()});assert.equal(staff.status,201);const sid=staff.body.data._id;assert.equal(staff.body.data.status,'APPROVED');
+ for(const action of ['exit','return'])assert.equal((await api('post',`/staff-passes/${sid}/${action}`,guard).send({gate:'Main Gate'})).status,200);
 });
 test('reports, dashboard, CSV/Excel import and exports',async()=>{
  const csv='admissionNumber,name,className,section,villageName,primaryMobile,email\nCSV001,Imported Student,VII,A,Rampur,+919876543222,csv@school.test';
@@ -980,9 +979,8 @@ test('staff directory members support movement without login accounts',async()=>
  const body={staff:String(member._id),department:'Science',reason:'School errand',expectedReturn:new Date(Date.now()+3600000).toISOString()};
  assert.equal((await verifiedStaffApi('post','/staff-passes',teacher).send(body)).status,403);
  const result=await verifiedStaffApi('post','/staff-passes').send(body);assert.equal(result.status,201,JSON.stringify(result.body));
- const id=result.body.data._id;assert.equal(result.body.data.staffModel,'StaffMember');
+ const id=result.body.data._id;assert.equal(result.body.data.staffModel,'StaffMember');assert.equal(result.body.data.status,'APPROVED');
  const list=await api('get','/staff-passes');assert.equal(list.body.data.items.find(p=>p._id===id).staff.name,'Directory Teacher');
- assert.equal((await api('post',`/staff-passes/${id}/approve`).send({})).status,200);
  assert.equal((await api('post',`/staff-passes/${id}/exit`,guard).send({gate:'Main Gate'})).status,200);
  assert.equal((await api('post',`/staff-passes/${id}/return`,guard).send({gate:'Main Gate'})).status,200);
  assert.equal(await User.countDocuments({employeeId:'DIR-001'}),0);
@@ -992,10 +990,9 @@ test('staff directory members support movement without login accounts',async()=>
 
 test('directory import cannot bypass self-approval through a separate staff profile',async()=>{
  const member=await models.StaffMember.create({employeeId:'DIR-SELF',name:admin.name,email:admin.email});
- const result=await verifiedStaffApi('post','/staff-passes').send({staff:String(member._id),department:'Office',reason:'Personal work',expectedReturn:new Date(Date.now()+3600000).toISOString()});
- assert.equal(result.status,201);
- assert.equal((await api('post',`/staff-passes/${result.body.data._id}/approve`).send({})).status,403);
- assert.equal((await models.StaffPass.findById(result.body.data._id)).status,'REQUESTED');
+ const legacyPass=await models.StaffPass.create({staff:member._id,staffModel:'StaffMember',employeeId:'DIR-SELF',passDate:new Date().toISOString().slice(0,10),department:'Office',reason:'Personal work',status:'REQUESTED',requestedBy:admin._id,passNumber:'SP-LEGACY-SELF',expectedReturn:new Date(Date.now()+3600000)});
+ assert.equal((await api('post',`/staff-passes/${legacyPass._id}/approve`).send({})).status,403);
+ assert.equal((await models.StaffPass.findById(legacyPass._id)).status,'REQUESTED');
 });
 
 test('staff directory edits validate photos and restrict deletion of active movements',async()=>{
@@ -1077,8 +1074,7 @@ test('staff gate pass print requires approval, ownership and current validity',a
 test('staff pass permits no expected return and still supports approval and exit',async()=>{
  const noReturnMember=await models.StaffMember.create({employeeId:'NO-RET-01',name:'No Return Staff',staffRole:'teacher'});
  const result=await verifiedStaffApi('post','/staff-passes').send({staff:String(noReturnMember._id),department:'Teaching',reason:'Personal work',expectedReturn:null});
- assert.equal(result.status,201,JSON.stringify(result.body));const id=result.body.data._id;
- assert.equal((await api('post',`/staff-passes/${id}/approve`).send({})).status,200);
+ assert.equal(result.status,201,JSON.stringify(result.body));const id=result.body.data._id;assert.equal(result.body.data.status,'APPROVED');
  assert.equal((await api('get',`/staff-passes/${id}/print`)).status,200);
  assert.equal((await api('post',`/staff-passes/${id}/exit`,guard).send({gate:'Main Gate'})).status,200);
  assert.equal((await api('post',`/staff-passes/${id}/exit`,guard).send({gate:'Main Gate'})).status,409);
@@ -1092,10 +1088,10 @@ test('staff creation requires a bound single-use OTP and exposes verified reques
  const {fingerprint}=await staffContext({user:admin},body);
  const challenge=await models.StaffOTP.create({staff:member._id,requestedBy:admin._id,fingerprint,digest:await bcrypt.hash('123456',4),channel:'email',sentAt:new Date(),expiresAt:new Date(Date.now()+300000),attempts:0,delivered:true,consumed:false});
  assert.equal((await api('post','/staff-passes').send({...body,challengeId:String(challenge._id),otp:'000000'})).status,400);
- const created=await api('post','/staff-passes').send({...body,challengeId:String(challenge._id),otp:'123456'});assert.equal(created.status,201,JSON.stringify(created.body));assert.ok(created.body.data.staffVerifiedAt);
+ const created=await api('post','/staff-passes').send({...body,challengeId:String(challenge._id),otp:'123456'});assert.equal(created.status,201,JSON.stringify(created.body));assert.ok(created.body.data.staffVerifiedAt);assert.equal(created.body.data.status,'APPROVED');
  assert.equal((await api('get',`/staff-passes/${created.body.data._id}/print`)).status,200);
  assert.equal((await api('post','/staff-passes').send({...body,challengeId:String(challenge._id),otp:'123456'})).status,409);
- assert.equal((await api('post',`/staff-passes/${created.body.data._id}/exit`,guard).send({gate:'Main Gate'})).status,409);
+ assert.equal((await api('post',`/staff-passes/${created.body.data._id}/exit`,guard).send({gate:'Main Gate'})).status,200);
 });
 
 // Existing movement tests use a verified OTP fixture; OTP behavior is tested separately.
@@ -1124,7 +1120,7 @@ test('staff gate pass generates scannable QR and supports gate verification and 
  const created=await verifiedStaffApi('post','/staff-passes').send({staff:String(qrMember._id),department:'Teaching',reason:'Campus exit test',expectedReturn:new Date(Date.now()+7200000).toISOString()});
  assert.equal(created.status,201);
  const sid=created.body.data._id;
- assert.equal((await api('post',`/staff-passes/${sid}/approve`).send({})).status,200);
+ assert.equal(created.body.data.status,'APPROVED');
  const printable=await api('get',`/staff-passes/${sid}/print`);
  assert.equal(printable.status,200);
  assert.ok(printable.body.data.image && printable.body.data.image.startsWith('data:image/png;base64,'));

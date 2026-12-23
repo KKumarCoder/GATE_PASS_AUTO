@@ -578,17 +578,17 @@ router.post('/staff-passes',requirePermission('staff.request'),staffOTPLimit,val
     assert(!await staffHasPassToday(req.body.staff,session),409,'A gate pass has already been generated for this staff member today. Only one gate pass per day is permitted.');
     const consumed=await StaffOTP.updateOne({_id:challenge._id,digest:challenge.digest,consumed:false,expiresAt:{$gt:new Date()}},{$set:{consumed:true}},{session});
     assert(consumed.modifiedCount===1,409,'OTP already used or expired.');
-    const [p]=await StaffPass.create([{...passBody,employeeId:person.employeeId,passDate,staffVerifiedAt:new Date(),staffModel,requestedBy:req.user._id,passNumber:await number('SP',session)}],{session});
+    const [p]=await StaffPass.create([{...passBody,employeeId:person.employeeId,passDate,status:'APPROVED',approvedBy:req.user._id,staffVerifiedAt:new Date(),staffModel,requestedBy:req.user._id,passNumber:await number('SP',session)}],{session});
     assignQR(p);
     await p.save({session});
-    await event(req,p,'STAFF_PASS_REQUESTED',session,'StaffPass');
+    await event(req,p,'STAFF_APPROVED',session,'StaffPass');
     return p;
   }).catch(error=>{
     if(error.code===11000&&(error.keyPattern?.employeeId||error.keyPattern?.staff)&&error.keyPattern?.passDate)
       assert(false,409,'A gate pass has already been generated for this staff member today. Only one gate pass per day is permitted.');
     throw error;
   });
-  ok(res,pass,'Staff movement requested.',201);
+  ok(res,pass,'Staff gate pass verified and ready for exit.',201);
 }));
 for(const [action,from,to] of [['approve','REQUESTED','APPROVED'],['exit','APPROVED','EXITED'],['return','EXITED','RETURNED']])router.post(`/staff-passes/:id/${action}`,action==='approve'?requirePermission('staff.approve'):(req,res,next)=>{if(can(req.user,'staff.move')||can(req.user,'gate.move'))return next();return res.status(403).json({success:false,message:'Forbidden',data:{}});},validate(z.object({gate:text.optional()}).strict()),wrap(async(req,res)=>{
   objectId.parse(req.params.id);if(action!=='approve'){assert(!assignedGateFor(req.user)||req.body.gate===assignedGateFor(req.user),403,'Use your assigned gate.');const settings=await SystemSetting.findOne({key:'school'});assert((settings?.gates||['Main Gate']).includes(req.body.gate),400,'Select a valid gate.');}
