@@ -1,17 +1,20 @@
 import PendingStaffPasses from '../components/PendingStaffPasses';
+import StaffPassForm from '../components/StaffPassForm';
 import VisitorPassPrint from '../components/VisitorPassPrint';
 import {can} from '../../../shared/access.mjs';
 import AppLoader from '../components/AppLoader';
 import {useEffect,useState} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import {useForm} from 'react-hook-form';
-import {Plus,Search,ArrowLeft,ShieldCheck,Download,Printer,Send,Check,Clock,Trash2,CheckCircle2,BriefcaseBusiness,Phone} from 'lucide-react';
+import {Plus,Search,ArrowLeft,ShieldCheck,Download,Printer,Send,Check,Clock,Trash2,CheckCircle2,BriefcaseBusiness,Phone,GraduationCap,Monitor,Smartphone,ArrowRight,QrCode,Sparkles} from 'lucide-react';
 import {useData,useDebounce} from '../hooks/useData';
 import {useAuth} from '../context/AuthContext';
 import {post,get,download,api} from '../services/api';
 import {PageTitle,DataState,Empty,Field,Avatar,Badge,Pager,Modal,act,time,pretty} from '../components/UI';
 import {PassTable} from '../components/PassTable';
 import {GatePassDocument} from '../components/GatePassDocument';
+import crest from '../assets/logo.jpeg';
+import '../styles/gatepass-erp.css';
 export const passStatuses=['PARENT_VERIFICATION_PENDING','ADMIN_APPROVAL_PENDING','READY_FOR_EXIT','EXITED','RETURNED','NO_RETURN_REQUIRED','REJECTED','CANCELLED','EXPIRED'];
 export const staffStatuses=['REQUESTED','APPROVED','EXITED','RETURNED'];
 export function Passes({pending=false,outside=false}){
@@ -166,7 +169,7 @@ function UpdateParentMobileBox({pass,user,channel='sms',disabled=false,onUpdated
   </div>;
 }
 export function NewPass(){
-  const [params]=useSearchParams(),[search,setSearch]=useState(''),[student,setStudent]=useState(null),[step,setStep]=useState(1),[activePass,setActivePass]=useState(null),navigate=useNavigate(),{user}=useAuth();
+  const [params]=useSearchParams(),[entityMode,setEntityMode]=useState('STUDENT'),[search,setSearch]=useState(''),[student,setStudent]=useState(null),[step,setStep]=useState(1),[activePass,setActivePass]=useState(null),navigate=useNavigate(),{user}=useAuth();
   const [otp,setOtp]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpCooldown,setOtpCooldown]=useState(0),[approveBusy,setApproveBusy]=useState(false),[qrData,setQrData]=useState(null);
   const q=useDebounce(search),query=useData(q.trim()?`/students?q=${encodeURIComponent(q.trim())}&status=ACTIVE`:null,{keepPrevious:true}),drivers=useData('/bus-drivers'),settings=useData('/settings');
   const consoleOTP=settings.data?.otpDeliveryMode==='console';
@@ -283,9 +286,67 @@ export function NewPass(){
   };
 
   const stepsList=['Select student','Departure details','Parent verification','Approve & Print'];
+  const workflowItems=[
+    {n:1,title:'Student / Staff arrives at counter',Icon:GraduationCap},
+    {n:2,title:'Enter Admission / Staff ID',Icon:Monitor},
+    {n:3,title:'Verify OTP (Parent / Staff)',Icon:Smartphone},
+    {n:4,title:'Print Gate Pass & Exit',Icon:Printer},
+  ];
 
   return <>
-    <PageTitle title="Create a gate pass" description="A verified departure begins with the right details."><Link className="button secondary" to="/gatepasses"><ArrowLeft size={16}/> All passes</Link></PageTitle>
+    <PageTitle title="Make Gate Pass" description="Verified departure workflow for Students & Staff.">
+      <Link className="button secondary" to="/gatepasses"><ArrowLeft size={16}/> View Gate Passes</Link>
+    </PageTitle>
+
+    {/* --- Reference Animated 4-Step Workflow Strip --- */}
+    <section className="gp-workflow-card" aria-label="Gate Pass Flow - Simple 4 Steps">
+      <div className="gp-workflow-head">
+        <Sparkles size={16} style={{color:'#1d6fe2'}}/>
+        <span>Gate Pass Flow — Simple 4 Steps</span>
+      </div>
+      <div className="gp-workflow-track">
+        {workflowItems.map((wf,idx)=>{
+          const WfIcon=wf.Icon;
+          const isDone=entityMode==='STUDENT'&&step>wf.n;
+          const isActive=entityMode==='STUDENT'?step===wf.n:wf.n===2;
+          return <div key={wf.n} style={{display:'contents'}}>
+            <div className={`gp-wf-step ${isDone?'done':isActive?'active':''}`}>
+              <div className="gp-wf-icon">{isDone?<Check size={18}/>:<WfIcon size={18}/>}</div>
+              <div>
+                <span className="gp-wf-num">Step {wf.n}</span>
+                <strong>{wf.title}</strong>
+              </div>
+            </div>
+            {idx<workflowItems.length-1&&<ArrowRight size={18} className="gp-wf-arrow" aria-hidden="true"/>}
+          </div>;
+        })}
+        <ArrowRight size={18} className="gp-wf-arrow" aria-hidden="true"/>
+        <div className="gp-wf-safe-badge">
+          <CheckCircle2 size={22}/>
+          <span>Secure &amp; Safe Exit</span>
+        </div>
+      </div>
+    </section>
+
+    {/* --- Student / Staff Toggle --- */}
+    <div className="gp-entity-toggle" role="tablist" aria-label="Gate pass person type">
+      <button type="button" role="tab" aria-selected={entityMode==='STUDENT'} className={`gp-entity-btn ${entityMode==='STUDENT'?'active':''}`} onClick={()=>setEntityMode('STUDENT')}>
+        <GraduationCap size={17}/> Student
+      </button>
+      {can(user,'staff.request')&&<button type="button" role="tab" aria-selected={entityMode==='STAFF'} className={`gp-entity-btn ${entityMode==='STAFF'?'active':''}`} onClick={()=>setEntityMode('STAFF')}>
+        <BriefcaseBusiness size={17}/> Staff
+      </button>}
+    </div>
+
+    {entityMode==='STAFF'?(
+      <section className="card">
+        <div className="section-head">
+          <div><h2>Create Staff Gate Pass</h2><p>Select a staff member from the existing directory and submit their exit request.</p></div>
+          <Link className="button secondary small" to="/staff">Open Staff Movement</Link>
+        </div>
+        <StaffPassForm onCreated={()=>navigate('/staff')}/>
+      </section>
+    ):<>
     <div className="steps">{stepsList.map((label,i)=><div className={step>=i+1?'active':''} key={label}><span>{step>i+1?<Check size={15}/>:i+1}</span>{label}</div>)}</div>
     <div className="form-layout">
       <section className="card">
@@ -580,20 +641,62 @@ export function NewPass(){
         </div>}
       </section>
 
-      <aside className="card help-card">
-        <ShieldCheck size={30}/>
-        <h2>Safety at every step</h2>
-        <p>Parent verification is sent only to the mobile number registered in the student profile.</p>
-        <ol>
-          <li>Select an active student.</li>
-          <li>Record departure and guardian details.</li>
-          <li>Complete parent OTP verification.</li>
-          <li>Get administrator approval.</li>
-          <li>Print verified pass with official QR.</li>
-        </ol>
-        <div className="note">Only an approved, valid pass can be printed and used at the school gate.</div>
+      <aside className="gp-preview-panel" aria-label="Gate pass preview">
+        <div className="gp-preview-head">
+          <Printer size={16}/>
+          <span>Gate Pass Preview</span>
+        </div>
+        <div className="gp-preview-body">
+          <div className="gp-preview-school">
+            <img src={crest} alt="Shree Ram Public School logo"/>
+            <strong>Shree Ram Public School</strong>
+            <small>KANHRA–BADHRA (CHARKHI-DADRI), HARYANA – 127312<br/>Affiliated to CBSE, New Delhi</small>
+          </div>
+          <span className="gp-preview-badge">STUDENT GATE PASS</span>
+          {activePass?.gatePassNumber&&<p className="mono" style={{fontSize:'0.75rem',fontWeight:700,margin:'0 0 10px'}}>Pass ID: {activePass.gatePassNumber}</p>}
+          {student?(
+            <>
+              <div className="gp-preview-person">
+                <Avatar name={student.name} photo={student.photo} large/>
+                <div>
+                  <strong style={{display:'block',fontSize:'0.92rem'}}>{student.name}</strong>
+                  <small className="muted" style={{display:'block'}}>Adm. No.: {student.admissionNumber}</small>
+                  <small className="muted" style={{display:'block'}}>Class: {student.className}-{student.section}</small>
+                </div>
+              </div>
+              <dl className="gp-preview-dl">
+                <dt>Father</dt><dd>{student.fatherName||'—'}</dd>
+                <dt>Purpose</dt><dd>{pretty(watch('requestType')||'PARENT_REQUEST')}</dd>
+                <dt>Departure</dt><dd>{watch('requestedExit')?new Date(watch('requestedExit')).toLocaleString('en-IN',{dateStyle:'short',timeStyle:'short'}):'—'}</dd>
+                {watch('busNumber')&&<><dt>Bus Driver</dt><dd>Bus {watch('busNumber')}</dd></>}
+                <dt>Status</dt><dd>{activePass?<Badge value={activePass.status}/>:<span className="badge badge-DRAFT">DRAFT</span>}</dd>
+              </dl>
+            </>
+          ):(
+            <p className="muted small" style={{padding:'18px 8px'}}>Select a student to preview their official printed gate pass here.</p>
+          )}
+          <div className="gp-preview-qr-box">
+            {qrData?.image?(
+              <>
+                <img src={qrData.image} alt="Verified Gate Pass QR"/>
+                <strong style={{fontSize:'0.74rem',color:'#15803d',display:'inline-flex',alignItems:'center',gap:4}}><CheckCircle2 size={14}/> Valid for Exit · Thank you!</strong>
+              </>
+            ):(
+              <>
+                <QrCode size={48} style={{color:'var(--srps-muted)',opacity:0.45}}/>
+                <small className="muted">Secure QR appears after OTP &amp; approval</small>
+              </>
+            )}
+          </div>
+          {activePass?.status==='READY_FOR_EXIT'&&(
+            <button type="button" className="button primary full" style={{marginTop:12}} onClick={()=>navigate(`/gatepasses/${activePass._id}/print`)}>
+              <Printer size={16}/> Print Gate Pass
+            </button>
+          )}
+        </div>
       </aside>
     </div>
+    </>}
   </>;
 }
 export function PassDetail(){

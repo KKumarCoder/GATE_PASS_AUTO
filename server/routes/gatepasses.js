@@ -367,6 +367,70 @@ router.post('/:id/restore', requirePermission('passes.approve'), wrap(async (req
   });
   ok(res, restored, 'Gate pass restored. Original validity and movement status are unchanged.');
 }));
+router.get('/guard/summary', requirePermission('gate.verify'), wrap(async (req, res) => {
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const todayStart = new Date(`${todayStr}T00:00:00+05:30`);
+  const [studentToday, staffToday, studentPending, staffPending, studentExitsToday, staffExitsToday, recentStudentExits, recentStaffExits] = await Promise.all([
+    GatePass.countDocuments({ createdAt: { $gte: todayStart }, deletedAt: null }),
+    StaffPass.countDocuments({ createdAt: { $gte: todayStart } }),
+    GatePass.countDocuments({ status: { $in: ['PARENT_VERIFICATION_PENDING', 'ADMIN_APPROVAL_PENDING'] }, deletedAt: null }),
+    StaffPass.countDocuments({ status: 'REQUESTED' }),
+    GatePass.countDocuments({ 'timing.actualExit': { $gte: todayStart }, deletedAt: null }),
+    StaffPass.countDocuments({ exitTime: { $gte: todayStart } }),
+    GatePass.find({ 'timing.actualExit': { $ne: null }, deletedAt: null })
+      .populate('student', 'name admissionNumber className section photo')
+      .populate('approval.approvedBy', 'name employeeId')
+      .sort({ 'timing.actualExit': -1 })
+      .limit(6)
+      .lean(),
+    StaffPass.find({ exitTime: { $ne: null } })
+      .populate('staff', 'name employeeId department photo')
+      .sort({ exitTime: -1 })
+      .limit(4)
+      .lean(),
+  ]);
+  const merged = [
+    ...recentStudentExits.map(p => ({
+      _id: String(p._id),
+      type: 'student',
+      passNumber: p.gatePassNumber,
+      name: p.student?.name || 'Student',
+      identifier: p.student?.admissionNumber || '',
+      subline: p.student ? `Class ${p.student.className}-${p.student.section}` : '',
+      photo: p.student?.photo || '',
+      purpose: p.reason || p.requestType,
+      exitTime: p.timing?.actualExit,
+      gate: p.timing?.exitGate || 'Main Gate',
+      guardName: p.approval?.approvedBy?.name || 'Gate Guard',
+      status: 'ALLOWED',
+    })),
+    ...recentStaffExits.map(p => ({
+      _id: String(p._id),
+      type: 'staff',
+      passNumber: p.passNumber || p.gatePassNumber || '',
+      name: p.staff?.name || 'Staff',
+      identifier: p.staff?.employeeId || '',
+      subline: p.department || p.staff?.department || 'Staff',
+      photo: p.staff?.photo || '',
+      purpose: p.reason || 'Official Work',
+      exitTime: p.exitTime,
+      gate: p.exitGate || 'Main Gate',
+      guardName: 'Gate Guard',
+      status: 'ALLOWED',
+    })),
+  ]
+    .sort((a, b) => new Date(b.exitTime) - new Date(a.exitTime))
+    .slice(0, 6);
+
+  ok(res, {
+    totalToday: studentToday + staffToday,
+    studentToday,
+    staffToday,
+    pending: studentPending + staffPending,
+    exitsCompleted: studentExitsToday + staffExitsToday,
+    recentScans: merged,
+  });
+}));
 router.get('/verify/:token', requirePermission('gate.verify'), wrap(async (req, res) => {
   z.string().length(64).parse(req.params.token);
   let pass = await GatePass.findOne({ 'qr.tokenHash': hash(req.params.token) }).populate(populate);
@@ -503,17 +567,6 @@ for (const action of ['exit', 'return']) router.post(`/:id/${action}`, requirePe
     return ok(res, { ...pass.toObject(), parentWhatsAppStatus: parentNotice?.parentWhatsAppStatus || pass.parentWhatsAppStatus, busDriverNoticeStatus: busDriverNotice?.status || pass.busDriverNoticeStatus, busDriverWhatsAppStatus: busDriverNotice?.whatsappStatus || pass.busDriverWhatsAppStatus, busDriverNotice });
   }
   ok(res, pass);
-}));
-router.post('/:id/retry-parent-notice', requirePermission('gate.move'), validate(z.object({ gate: text.max(60) }).strict()), enforceGate, wrap(async (req, res) => {
-  objectId.parse(req.params.id);
-  const settings = await SystemSetting.findOne({ key: 'school' });
-  assert((settings?.gates || ['Main Gate']).includes(req.body.gate), 400, 'Select a configured school gate.');
-  const pass = await GatePass.findById(req.params.id);
-  assert(pass, 404, 'Gate pass not found.');
-  assert(['EXITED', 'NO_RETURN_REQUIRED'].includes(pass.status) || (pass.recurring?.enabled && pass.recurring.lastExitDate === schoolDate(new Date())), 409, 'A parent exit notification is available only after a recorded exit.');
-  if (pass.parentWhatsAppStatus === 'SENT') return ok(res, pass);
-  const parentNotice = await notifyPass(pass, 'STUDENT_EXITED');
-  return ok(res, { ...pass.toObject(), parentWhatsAppStatus: parentNotice?.parentWhatsAppStatus || pass.parentWhatsAppStatus });
 }));
 router.post('/:id/retry-parent-notice', requirePermission('gate.move'), validate(z.object({ gate: text.max(60) }).strict()), enforceGate, wrap(async (req, res) => {
   objectId.parse(req.params.id);

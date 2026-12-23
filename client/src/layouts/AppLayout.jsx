@@ -133,23 +133,28 @@ export default function AppLayout() {
   const ThemeIcon = themeMode === 'system' ? Monitor : resolvedTheme === 'dark' ? Moon : Sun;
   const [crumbSection, crumbTitle] = resolveBreadcrumb(location.pathname);
   const homePath = can(user, 'reports.view') ? '/' : homeFor(user);
+  const isGuardMobile = !can(user, 'passes.create') && can(user, 'gate.verify');
   const gatePassPath = can(user, 'passes.view') ? '/gatepasses' : can(user, 'gate.verify') ? '/guard' : homePath;
   const quickCreatePath = can(user, 'passes.create')
     ? '/gatepasses/new'
-    : can(user, 'gate.move')
-      ? '/gate/scanner'
-      : can(user, 'visitors.create')
-        ? '/visitors'
-        : can(user, 'staff.request')
-          ? '/staff'
+    : can(user, 'gate.verify')
+      ? '/guard'
+      : can(user, 'gate.move')
+        ? '/gate/scanner'
+        : can(user, 'visitors.create')
+          ? '/visitors'
+          : can(user, 'staff.request')
+            ? '/staff'
+            : homePath;
+  const studentsPath = isGuardMobile && can(user, 'logs.view')
+    ? '/logs'
+    : can(user, 'students.view')
+      ? '/students'
+      : can(user, 'staff.view')
+        ? '/staff'
+        : can(user, 'visitors.view')
+          ? '/visitors'
           : homePath;
-  const studentsPath = can(user, 'students.view')
-    ? '/students'
-    : can(user, 'staff.view')
-      ? '/staff'
-      : can(user, 'visitors.view')
-        ? '/visitors'
-        : homePath;
 
   return (
     <div
@@ -425,17 +430,17 @@ export default function AppLayout() {
         <Link
           to={quickCreatePath}
           className={`bottom-nav-fab ${location.pathname === quickCreatePath ? 'active' : ''}`}
-          aria-label="Quick create gate pass"
-          title="Quick create gate pass"
+          aria-label={isGuardMobile ? 'Scan QR code' : 'Quick create gate pass'}
+          title={isGuardMobile ? 'Scan QR code' : 'Quick create gate pass'}
         >
           <span className="fab-circle">
-            <Plus size={24} strokeWidth={2.5} />
+            {isGuardMobile ? <ScanLine size={24} strokeWidth={2.3} /> : <Plus size={24} strokeWidth={2.5} />}
           </span>
         </Link>
 
         <NavLink to={studentsPath} className="bottom-nav-item">
-          <GraduationCap size={20} />
-          <span>{can(user, 'students.view') ? 'Students' : 'Campus'}</span>
+          {isGuardMobile && can(user, 'logs.view') ? <ScrollText size={20} /> : <GraduationCap size={20} />}
+          <span>{isGuardMobile && can(user, 'logs.view') ? 'History' : can(user, 'students.view') ? 'Students' : 'Campus'}</span>
         </NavLink>
 
         <button

@@ -9,7 +9,7 @@ const router=Router();router.use(authenticate,requirePermission('reports.view'))
 function dayStart(){const date=new Date();return new Date(`${date.toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})}T00:00:00+05:30`);}
 router.get('/dashboard',wrap(async(req,res)=>{
   const today=dayStart();const week=new Date(today.getTime()-6*86400000);
-  const [counts,outside,visitors,byDay,byClass,reasons,frequent,recent,late,lateReturns]=await Promise.all([
+  const [counts,outside,visitors,byDay,byClass,reasons,frequent,recent,late,lateReturns,totalStudentPasses,totalStaffPasses,staffToday,staffPending,recentStaff,recentExits]=await Promise.all([
     GatePass.aggregate([{$match:{createdAt:{$gte:today}}},{$group:{_id:'$status',count:{$sum:1},emergency:{$sum:{$cond:['$isEmergency',1,0]}}}}]),
     GatePass.countDocuments({status:'EXITED'}),VisitorPass.countDocuments({createdAt:{$gte:today}}),
     GatePass.aggregate([{$match:{createdAt:{$gte:week}}},{$group:{_id:{$dateToString:{format:'%Y-%m-%d',date:'$createdAt',timezone:'Asia/Kolkata'}},count:{$sum:1}}},{$sort:{_id:1}}]),
@@ -19,8 +19,32 @@ router.get('/dashboard',wrap(async(req,res)=>{
     GatePass.find().populate('student').sort({createdAt:-1}).limit(8),
     GatePass.countDocuments({status:'EXITED','timing.expectedReturn':{$lt:new Date()}}),
     GatePass.aggregate([{$match:{status:'RETURNED','timing.actualReturn':{$gte:week},$expr:{$gt:['$timing.actualReturn','$timing.expectedReturn']}}},{$group:{_id:{$dateToString:{format:'%Y-%m-%d',date:'$timing.actualReturn',timezone:'Asia/Kolkata'}},count:{$sum:1}}},{$sort:{_id:1}}]),
+    GatePass.countDocuments(),
+    StaffPass.countDocuments(),
+    StaffPass.countDocuments({createdAt:{$gte:today}}),
+    StaffPass.countDocuments({status:'REQUESTED'}),
+    StaffPass.find().populate('staff','name employeeId department designation photo').sort({createdAt:-1}).limit(8),
+    GatePass.find({'timing.actualExit':{$ne:null}}).populate('student','name admissionNumber className section photo').populate('approval.approvedBy','name employeeId').sort({'timing.actualExit':-1}).limit(8),
   ]);
-  const status=Object.fromEntries(counts.map(c=>[c._id,c.count]));ok(res,{today:counts.reduce((s,c)=>s+c.count,0),outside,returned:status.RETURNED||0,pending:(status.PARENT_VERIFICATION_PENDING||0)+(status.ADMIN_APPROVAL_PENDING||0),approved:(status.READY_FOR_EXIT||0)+(status.EXITED||0)+(status.RETURNED||0)+(status.NO_RETURN_REQUIRED||0),rejected:status.REJECTED||0,visitors,emergency:counts.reduce((s,c)=>s+c.emergency,0),byDay,byClass,reasons,frequent,recent,late,lateReturns});
+  const status=Object.fromEntries(counts.map(c=>[c._id,c.count]));
+  const studentToday=counts.reduce((s,c)=>s+c.count,0);
+  const studentPending=(status.PARENT_VERIFICATION_PENDING||0)+(status.ADMIN_APPROVAL_PENDING||0);
+  ok(res,{
+    today:studentToday,
+    studentToday,
+    staffToday,
+    staffPending,
+    totalGenerated:totalStudentPasses+totalStaffPasses,
+    outside,
+    returned:status.RETURNED||0,
+    pending:studentPending+staffPending,
+    studentPending,
+    approved:(status.READY_FOR_EXIT||0)+(status.EXITED||0)+(status.RETURNED||0)+(status.NO_RETURN_REQUIRED||0),
+    rejected:status.REJECTED||0,
+    visitors,
+    emergency:counts.reduce((s,c)=>s+c.emergency,0),
+    byDay,byClass,reasons,frequent,recent,recentStaff,recentExits,late,lateReturns
+  });
 }));
 router.get('/outside-campus',wrap(async(req,res)=>ok(res,{items:await GatePass.find({status:'EXITED'}).populate('student').sort({'timing.expectedReturn':1})})));
 router.get('/',wrap(async(req,res)=>{
